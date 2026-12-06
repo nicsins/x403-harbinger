@@ -14,7 +14,7 @@ export default function PrivacyPage() {
         <p className="tape">privacy · last updated December 6, 2026</p>
         <h1 className="display">Privacy notice</h1>
         <p className="muted">
-          Harbinger is run by nicsins (Minneapolis, Minnesota). Contact: <a href="mailto:hello@nicsins.com">hello@nicsins.com</a>.
+          Harbinger is run by nicsins (Minneapolis, Minnesota). Contact: <a href="mailto:nicsins@gmail.com">nicsins@gmail.com</a>.
           No account is needed and we do not sell personal data.
         </p>
       </section>

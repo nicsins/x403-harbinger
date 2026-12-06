@@ -15,7 +15,7 @@ export default function TermsPage() {
         <h1 className="display">Terms of use</h1>
         <p className="muted">
           Harbinger is run by nicsins, a sole proprietorship in Minneapolis, Minnesota. By using this site or its API you
-          agree to these terms. Questions: <a href="mailto:hello@nicsins.com">hello@nicsins.com</a>.
+          agree to these terms. Questions: <a href="mailto:nicsins@gmail.com">nicsins@gmail.com</a>.
         </p>
       </section>
       <article className="panel">

@@ -72,7 +72,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Link href="/docs">Docs</Link>
                 <Link href="/terms">Terms</Link>
                 <Link href="/privacy">Privacy</Link>
-                <a href="mailto:hello@nicsins.com">Contact</a>
+                <a href="mailto:nicsins@gmail.com">Contact</a>
               </nav>
             </div>
           </footer>
