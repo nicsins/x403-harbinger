@@ -6,7 +6,26 @@ import { fetchMany, moveFromBars } from "@/lib/markets";
 export type { DeskPrint, DeskSnapshot, FreePing };
 
 let mem: { at: number; snap: DeskSnapshot } | null = null;
+/** Fresh for 3 minutes (unchanged). */
 const TTL = 180_000;
+/** After TTL, serve the last snapshot for up to 15 minutes while one background rebuild runs. */
+const STALE_MAX = 900_000;
+let inflight: Promise<DeskSnapshot> | null = null;
+
+/** One build at a time per instance; concurrent callers share it. */
+function rebuild(): Promise<DeskSnapshot> {
+  if (!inflight) {
+    inflight = buildDesk()
+      .then((snap) => {
+        mem = { at: Date.now(), snap };
+        return snap;
+      })
+      .finally(() => {
+        inflight = null;
+      });
+  }
+  return inflight;
+}
 
 function toPrint(
   id: string,
@@ -43,7 +62,8 @@ async function buildDesk(): Promise<DeskSnapshot> {
     ...fx.map((i) => i.symbol),
     ...listed.map((x) => x.symbol!),
   ];
-  const series = await fetchMany(symbols, 8);
+  // Quotes and briefs are independent; fetch them together instead of one after the other.
+  const [series, briefs] = await Promise.all([fetchMany(symbols, 8), fetchBriefs(8)]);
   const by = new Map(series.map((s) => [s.symbol, s]));
 
   const hot = HOT_COINS.map((c) => toPrint(c.id, c.name, c.symbol, "crypto", "hot", by.get(c.symbol)));
@@ -81,7 +101,6 @@ async function buildDesk(): Promise<DeskSnapshot> {
     },
   ];
 
-  const briefs = await fetchBriefs(8);
   const now = new Date().toISOString();
   const live = [...hot, ...fxRows, ...xListed].filter((r) => r.ok).length;
   return {
@@ -100,10 +119,14 @@ async function buildDesk(): Promise<DeskSnapshot> {
 }
 
 export async function performDesk(force = false): Promise<DeskSnapshot> {
-  if (!force && mem && Date.now() - mem.at < TTL) return mem.snap;
-  const snap = await buildDesk();
-  mem = { at: Date.now(), snap };
-  return snap;
+  const age = mem ? Date.now() - mem.at : Infinity;
+  if (!force && mem && age < TTL) return mem.snap;
+  if (!force && mem && age < STALE_MAX) {
+    // Stale-while-revalidate: answer now with the last snapshot, refresh in the background.
+    rebuild().catch(() => undefined);
+    return mem.snap;
+  }
+  return rebuild();
 }
 
 export function tapeBody(snap: DeskSnapshot) {

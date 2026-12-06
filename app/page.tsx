@@ -3,7 +3,9 @@ import { social } from "@/lib/seo";
 import { performDesk } from "@/lib/desk-run";
 import { HomeDesk } from "./home-desk";
 
-export const dynamic = "force-dynamic";
+// ISR: the page is served from the CDN and rebuilt in the background at most once a minute,
+// so ad visitors never wait on the ~1 s live quote fetch. Data is the same free tape as /v1/tape.
+export const revalidate = 60;
 export const maxDuration = 30;
 
 export const metadata: Metadata = social("/", {
