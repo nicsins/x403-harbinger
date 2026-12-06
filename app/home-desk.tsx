@@ -32,7 +32,7 @@ export function HomeDesk({ desk }: { desk: DeskSnapshot | null }) {
             <Link href="/desk" className="btn primary" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
               Stay on the tape
             </Link>
-            <Link href="/agency" className="btn ghost" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
+            <Link href="/pay" className="btn ghost" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
               Pay for the join
             </Link>
           </div>

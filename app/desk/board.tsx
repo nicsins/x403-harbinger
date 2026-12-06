@@ -76,7 +76,7 @@ export function Board({ initial }: { initial: DeskSnapshot }) {
             <button className="btn primary" disabled={busy} onClick={() => void refresh()}>
               {busy ? "Pulling the next print…" : "Give me another print"}
             </button>
-            <Link href="/agency" className="btn ghost" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
+            <Link href="/pay" className="btn ghost" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
               Pay for the join
             </Link>
           </div>
