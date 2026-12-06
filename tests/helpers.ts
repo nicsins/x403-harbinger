@@ -58,6 +58,9 @@ export function defaultReceipts(): Record<string, unknown> {
   return { [REAL_TX]: fixture(REAL_TX), [MARKET_TX]: fixture(MARKET_TX) };
 }
 
+/** Far-future hp1 sunset for tests (see tests/setup.ts). */
+export const TEST_HP1_SUNSET = "2099-01-01T00:00:00Z";
+
 const ENV_KEYS = [
   "VERCEL_ENV",
   "ALLOW_DEMO_GRANT",
@@ -76,6 +79,9 @@ export function withEnv(env: Record<string, string | undefined>) {
     saved[k] = process.env[k];
     delete process.env[k];
   }
+  // hp1 sunset (2026-11-04) is in the past; keep hp1-path suites off the wall clock unless a suite
+  // names HP1_SUNSET itself (pass HP1_SUNSET: undefined to test the real default, as hp2.test.ts does).
+  if (!("HP1_SUNSET" in env)) process.env.HP1_SUNSET = TEST_HP1_SUNSET;
   for (const [k, v] of Object.entries(env)) if (v !== undefined) process.env[k] = v;
   return () => {
     for (const k of ENV_KEYS) {
