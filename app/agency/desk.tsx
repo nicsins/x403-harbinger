@@ -75,7 +75,7 @@ function catalogSnap(): Snap {
   };
 }
 
-export function Desk() {
+export function Desk({ demo = false }: { demo?: boolean }) {
   const [snap, setSnap] = useState<Snap>(catalogSnap);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -168,14 +168,16 @@ export function Desk() {
           <p className="muted">
             A durable catalog of notification watches. Scouts pull live hour bars across crypto, G10, and
             equities. The joiner fires only when named percent moves line up inside a window. Herald still
-            answers 403 until an hp1 grant. Correlation scores are estimates, not investment advice.
+            answers 403 until a paid access code. Correlation scores are estimates, not investment advice.
           </p>
           <div className="row" style={{ marginTop: 20 }}>
-            <button className="btn primary" disabled={busy} onClick={() => void patrol()}>
-              {busy ? "Patrolling…" : "Run a patrol"}
-            </button>
-            <Link href="/notify" className="btn ghost" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
-              Settle a ping
+            {demo ? (
+              <button className="btn primary" disabled={busy} onClick={() => void patrol()}>
+                {busy ? "Patrolling…" : "Run a patrol (preview)"}
+              </button>
+            ) : null}
+            <Link href="/pay" className={demo ? "btn ghost" : "btn primary"} style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
+              Pay for the join
             </Link>
           </div>
         </div>
@@ -333,9 +335,15 @@ export function Desk() {
                 ))}
               </ul>
               <div className="row" style={{ marginTop: 12 }}>
-                <button className="btn primary" onClick={() => void pingWatch(w.id)}>
-                  Grant {DEMO_GRANT}
-                </button>
+                {demo ? (
+                  <button className="btn primary" onClick={() => void pingWatch(w.id)}>
+                    Grant {DEMO_GRANT} (preview)
+                  </button>
+                ) : (
+                  <Link href={`/pay?watch=${encodeURIComponent(w.id)}`} className="btn primary" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}>
+                    Pay for this watch
+                  </Link>
+                )}
               </div>
             </article>
           ))}

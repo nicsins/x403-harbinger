@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { allowDemoGrant } from "@/lib/grant";
 import { Desk } from "./desk";
 
 export const metadata: Metadata = {
@@ -22,7 +23,7 @@ export default function AgencyPage() {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <Desk />
+      <Desk demo={allowDemoGrant()} />
     </>
   );
 }
