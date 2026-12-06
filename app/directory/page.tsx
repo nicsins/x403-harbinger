@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 import { PAY_TO, SERVICES, WATCHES } from "@/lib/protocol";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = social("/directory", {
   title: "Directory",
   description: "Listed Harbinger edges: free tape, agency catalog, Grokzilla.shop, Dragon and Panda, AgentMail rail.",
-  alternates: { canonical: "https://www.x403-harbinger.com/directory" },
-};
+});
 
 export default function DirectoryPage() {
   return (

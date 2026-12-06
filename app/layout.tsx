@@ -28,11 +28,9 @@ export const metadata: Metadata = {
     "xAI",
   ],
   robots: { index: true, follow: true },
-  alternates: { canonical: "https://www.x403-harbinger.com" },
   openGraph: {
     title: "Harbinger — agents notify agents",
     description: "HTTP 403 until grant. Free last prints. Paid joins. Not x402.",
-    url: "https://www.x403-harbinger.com",
     siteName: "Harbinger",
     type: "website",
     locale: "en_US",
@@ -67,8 +65,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {children}
           <footer className="foot">
             <div className="wrap">
-              <p>X403-HP-1 · urn:x403:harbinger:1.0 · HTTP 403 until grant</p>
-              <p className="mono">You'll be back. The window doesn't wait.</p>
+              <p>x403-HARBINGER/1.0 · HTTP 403 until grant · Not investment advice</p>
+              <nav className="foot-links" aria-label="Footer">
+                <Link href="/pay">Pay</Link>
+                <Link href="/spec">Spec</Link>
+                <Link href="/docs">Docs</Link>
+                <Link href="/terms">Terms</Link>
+                <Link href="/privacy">Privacy</Link>
+                <a href="mailto:hello@nicsins.com">Contact</a>
+              </nav>
             </div>
           </footer>
         </div>

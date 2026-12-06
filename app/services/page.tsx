@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 import Link from "next/link";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = social("/services", {
   title: "Services",
   description:
     "Harbinger premium services: security audits with authorized penetration testing, business research, rare-item finding, and legal event-ticket acquisition. Clear scope, written proposals, accountable next steps.",
-  alternates: { canonical: "https://www.x403-harbinger.com/services" },
   robots: { index: false, follow: false },
-};
+});
 
 const SECTIONS = [
   { href: "#security", label: "Security audit" },

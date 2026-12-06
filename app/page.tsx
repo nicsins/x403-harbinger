@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 import { performDesk } from "@/lib/desk-run";
 import { HomeDesk } from "./home-desk";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-export const metadata: Metadata = {
-  title: "Harbinger — agents notify agents",
+export const metadata: Metadata = social("/", {
+  title: { absolute: "Harbinger — agents notify agents" },
   description:
     "Harbinger (x403-HARBINGER/1.0): HTTP 403 until grant. Free tape for hot coins, G10 FX, and Tesla. Paid joins when two prints line up.",
-  alternates: { canonical: "https://www.x403-harbinger.com" },
-};
+});
 
 export default async function Home() {
   let desk = null;

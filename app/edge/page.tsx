@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 import { WATCHES, type Watch } from "@/lib/protocol";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export const metadata: Metadata = {
+export const metadata: Metadata = social("/edge", {
   title: "Edge",
   description:
     "Live Harbinger watch catalog: id, thesis, window, price, correlation, and advantage window. Cells cite /v1/watches or n/a. Not investment advice.",
-  alternates: { canonical: "https://www.x403-harbinger.com/edge" },
   robots: { index: true, follow: true },
   openGraph: {
     title: "Edge · Harbinger",
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     url: "https://www.x403-harbinger.com/edge",
     type: "website",
   },
-};
+});
 
 type WatchRow = {
   id: string;

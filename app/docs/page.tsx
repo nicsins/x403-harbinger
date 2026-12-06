@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 
 const DOCS = "https://x40docs.vercel.app";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = social("/docs", {
   title: "Docs",
   description: "x403 Harbinger and x402 developer docs: how notify works, quickstart, API reference, pricing and FAQ.",
   alternates: { canonical: `${DOCS}/x403/` },
-};
+});
 
 const PAGES = [
   ["/x403/", "x403 overview"],

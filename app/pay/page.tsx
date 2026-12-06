@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 import { WATCH_BOOK } from "@/lib/agency";
 import { PAY_TO } from "@/lib/grant";
 import { PayPicker } from "./pay-picker";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = social("/pay", {
   title: "Pay for the join",
   description: "Pick a Harbinger watch, see what it costs, and pay with USDC on Base. No account.",
-  alternates: { canonical: "https://www.x403-harbinger.com/pay" },
-};
+});
 
 export default async function PayPage({ searchParams }: { searchParams: Promise<{ service?: string; watch?: string }> }) {
   const sp = await searchParams;
