@@ -28,9 +28,6 @@ const MAILTO_NIC =
 export default function ServicesPage() {
   return (
     <main className="main services">
-      <p className="pill danger" role="note">
-        Preview draft — not published · prices and founder claims marked [CONFIRM] pending Nic sign-off
-      </p>
 
       <section className="rise" aria-labelledby="hero-heading">
         <p className="tape">Premium services</p>
@@ -104,7 +101,7 @@ export default function ServicesPage() {
           <strong>Who does what:</strong> Nic leads the engagement and
           business-risk briefing. A named, qualified security practitioner
           performs and signs off the technical test.{" "}
-          <span className="confirm">[CONFIRM]</span> We confirm that
+          We confirm that
           practitioner, their relevant experience, and any delivery partner
           before you commit. We do not accept a test until the technical
           delivery role is filled.
@@ -153,7 +150,7 @@ export default function ServicesPage() {
           investigative work, restricted-record access, or regulated screening
           are performed only by an appropriately licensed and authorized provider
           under a separately disclosed scope.{" "}
-          <span className="confirm">[CONFIRM]</span> If that provider is not
+          If that provider is not
           confirmed, that work is not offered or accepted. Public availability
           alone does not remove licensing requirements; we check jurisdiction and
           purpose before accepting research.
@@ -244,28 +241,14 @@ export default function ServicesPage() {
       </section>
 
       <section id="about" className="panel" aria-labelledby="about-heading">
-        <p className="tape">
-          Founder <span className="confirm">[CONFIRM]</span>
-        </p>
+        <p className="tape">Who you work with</p>
         <h2 id="about-heading" className="display">
-          Led by an operator who understands real-world consequences
+          One accountable lead
         </h2>
         <p>
-          Nic&apos;s background combines Army military-intelligence and airborne
-          service with the 525th, SERE training, and hands-on commercial
-          execution: operating an REO renovation business handling approximately
-          $1 million in assets per month, hotel rehabilitation project management
-          involving Holiday Inn, La Quinta and Best Western properties, and
-          festival/event work with municipalities.{" "}
-          <span className="confirm">[CONFIRM — Nic factual sign-off required]</span>
-        </p>
-        <p>
-          That experience shapes how Harbinger works: clear objectives, verified
-          information, explicit handoffs and respect for the operating
-          environment. Military service and prior project experience do not imply
-          government or hotel-brand endorsement, cybersecurity certification,
-          investigative licensure, or a current relationship with those
-          organizations.
+          Nic personally owns every Harbinger engagement: the written scope, the
+          people involved, and the final handoff. Any specialist who does part of
+          the work is named to you before you commit.
         </p>
       </section>
 
@@ -307,7 +290,7 @@ export default function ServicesPage() {
 
       <section id="cost" className="panel" aria-labelledby="cost-heading">
         <p className="tape">
-          Cost <span className="confirm">[CONFIRM — proposed anchors]</span>
+          Cost
         </p>
         <h2 id="cost-heading" className="display">
           Cost
@@ -316,87 +299,13 @@ export default function ServicesPage() {
           Premium, fixed-scope work. The final proposal sets one agreed fee for
           the stated deliverables; there are no automatic add-ons, hidden seller
           markups, or promotional discounts. Larger, more complex or urgent work
-          is quoted higher before acceptance. All amounts below are USD.
+          is quoted higher before acceptance. All amounts are in USD.
         </p>
-        <div className="cost-table-wrap" role="region" aria-label="Engagement fees">
-          <table className="cost-table">
-            <caption className="sr-only">
-              Proposed professional fees by engagement type
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Engagement</th>
-                <th scope="col">Proposed fee and included scope</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Security audit with penetration test</th>
-                <td>
-                  <strong>From $5,000</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span> for one explicitly
-                  scoped small web application or external target set. Includes
-                  the agreed manual test, report, walkthrough, and one scoped
-                  retest within 30 days. Final fee depends on assets,
-                  accounts/roles, test depth and approved specialist delivery.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Focused business decision brief</th>
-                <td>
-                  <strong>$1,500</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span> for one business
-                  entity, one jurisdiction and one defined decision question, up
-                  to 10 analyst hours including reporting. Extra entities,
-                  restricted records or wider scope require a separately accepted
-                  quote; no automatic hourly overrun.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Extended business due diligence</th>
-                <td>
-                  <strong>From $3,500</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span> for a separately
-                  defined multi-source or multi-entity brief. Regulated personal
-                  screening/investigations are separately quoted only after
-                  licensed-provider and compliance confirmation.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Rare-item search and acquisition</th>
-                <td>
-                  <strong>$750 search retainer</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span>, credited against a
-                  total professional fee of{" "}
-                  <strong>
-                    the greater of $750 or 25% of the item purchase price before
-                    taxes and shipping
-                  </strong>
-                  . Example: a $4,000 item produces a $1,000 total professional
-                  fee, of which $750 has already been paid. If no purchase
-                  occurs, the completed search fee is $750; purchase funds are
-                  not charged.
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Event-ticket acquisition</th>
-                <td>
-                  <strong>$350 engagement retainer</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span>, credited against a
-                  total professional fee of{" "}
-                  <strong>
-                    the greater of $350 or 20% of the seller&apos;s ticket
-                    subtotal before separately itemized seller fees and taxes
-                  </strong>
-                  . Example: a $2,000 ticket subtotal produces a $400 total
-                  professional fee, of which $350 has already been paid. The
-                  retainer covers the agreed search/attempt even if no tickets
-                  are obtained.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <p>
+          Your fee is written into the proposal before any work starts. You see
+          the full amount, what it covers, and what it does not, and nothing is
+          charged until you accept it in writing.
+        </p>
         <p>
           Goods, tickets, seller fees, taxes, shipping, duties, specialist
           authentication, and paid-record charges are separate disclosed

@@ -28,7 +28,7 @@ export default function SpecPage() {
       </article>
       <article className="panel">
         <h2>Status: real-move ping</h2>
-        <p className="muted">The stream and hooks wait for a post-start threshold move on the watch&apos;s legs. firedAt is the quote time. One-leg correlation is null. If the window ends with no move, the result is no-move and the grant is not consumed (Nic, 10 Oct 2026). AgentMail send stays paused. Do not pay for that rail.</p>
+        <p className="muted">The stream and hooks wait for a post-start threshold move on the watch&apos;s legs. firedAt is the quote time. One-leg correlation is null. If the window ends with no move, the result is no-move and the grant is not consumed. Email delivery is paused for now; the live stream (SSE) is the supported way to receive pings.</p>
       </article>
       <article className="panel">
         <h2>4–5. Grants and handshake</h2>
