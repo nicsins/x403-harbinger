@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 import { DOCUMENT, MEDIA, PROTOCOL, URN } from "@/lib/protocol";
 import { hp1Sunset } from "@/lib/grant";
 
-export const metadata: Metadata = { title: "Spec" };
+export const metadata: Metadata = social("/spec", {
+  title: "Spec",
+  description: "Harbinger protocol (x403-HARBINGER/1.0): HTTP 403 until grant, hp2 signed grants paid in USDC on Base, real-move pings over SSE and webhooks.",
+});
 const GRANT_FORM = "hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>";
 const HP1_SUNSET = new Date(hp1Sunset()).toISOString().slice(0, 10);
 

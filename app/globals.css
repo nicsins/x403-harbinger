@@ -374,3 +374,8 @@ h1.display { font-size: clamp(32px, 6vw, 52px); }
   }
   .cost-table tbody tr:last-child { border-bottom: 0; }
 }
+
+/* Footer links (terms, privacy, pay) — 2026-12-06 */
+.foot-links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.foot-links a { color: var(--subtle); text-decoration: underline; text-underline-offset: 2px; }
+.foot-links a:hover { color: var(--fg); }

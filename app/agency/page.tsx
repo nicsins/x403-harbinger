@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 import { allowDemoGrant } from "@/lib/grant";
 import { Desk } from "./desk";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = social("/agency", {
   title: "Agency",
   description:
     "Harbinger agency — persistent watch book for crypto, G10 FX, and equities. Percent-move joins over 1h / 4h / 1d. HTTP 403 until grant.",
-  alternates: { canonical: "https://www.x403-harbinger.com/agency" },
-};
+});
 
 export default function AgencyPage() {
   const jsonLd = {

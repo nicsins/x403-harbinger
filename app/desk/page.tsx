@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 import { performDesk } from "@/lib/desk-run";
 import { Board } from "./board";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-export const metadata: Metadata = {
+export const metadata: Metadata = social("/desk", {
   title: "Free tape",
   description:
     "Free Harbinger desk: hot-coin prints, highest-moving G10 pairs, Tesla live, SpaceX and xAI marks, market briefs and live news video. Joins still 403 until grant.",
-  alternates: { canonical: "https://www.x403-harbinger.com/desk" },
   keywords: [
     "crypto prices",
     "hot coins",
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     url: "https://www.x403-harbinger.com/desk",
     type: "website",
   },
-};
+});
 
 export default async function DeskPage() {
   const snap = await performDesk(false);

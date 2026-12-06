@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
+import { social } from "@/lib/seo";
 import Link from "next/link";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = social("/services", {
   title: "Services",
   description:
     "Harbinger premium services: security audits with authorized penetration testing, business research, rare-item finding, and legal event-ticket acquisition. Clear scope, written proposals, accountable next steps.",
-  alternates: { canonical: "https://www.x403-harbinger.com/services" },
   robots: { index: false, follow: false },
-};
+});
 
 const SECTIONS = [
   { href: "#security", label: "Security audit" },
@@ -20,8 +20,7 @@ const SECTIONS = [
   { href: "#remedies", label: "If something goes wrong" },
 ];
 
-const MAILTO_HELLO =
-  "mailto:hello@nicsins.com?subject=Harbinger%20engagement%20inquiry";
+// One contact address on every public page: nicsins@gmail.com (2026-12-06).
 const MAILTO_NIC =
   "mailto:nicsins@gmail.com?subject=Harbinger%20engagement%20inquiry";
 
@@ -44,15 +43,12 @@ export default function ServicesPage() {
           scope. No surprise purchases or open-ended work.
         </p>
         <div className="row" style={{ marginTop: 16 }}>
-          <a className="btn primary" href={MAILTO_HELLO}>
+          <a className="btn primary" href={MAILTO_NIC}>
             Tell Nic what you need →
-          </a>
-          <a className="btn ghost" href={MAILTO_NIC}>
-            Prefer a direct email?
           </a>
         </div>
         <p className="mono" style={{ marginTop: 12 }}>
-          hello@nicsins.com · nicsins@gmail.com
+          nicsins@gmail.com
         </p>
         <p className="muted" style={{ marginTop: 12, fontSize: 14 }}>
           Send the business problem, the outcome you need, your deadline, and
@@ -354,7 +350,6 @@ export default function ServicesPage() {
         <p>
           <strong>A delivery issue or engagement cancellation:</strong> contact
           Nic at{" "}
-          <a href={MAILTO_HELLO}>hello@nicsins.com</a> or{" "}
           <a href={MAILTO_NIC}>nicsins@gmail.com</a>. If we cannot complete the
           agreed service, we explain the issue, propose a remedy, and reconcile
           earned versus unearned fees and authorized commitments in writing.
@@ -371,11 +366,8 @@ export default function ServicesPage() {
           Bring us the problem. Leave with a next move.
         </h2>
         <div className="row" style={{ marginTop: 12 }}>
-          <a className="btn primary" href={MAILTO_HELLO}>
-            Email hello@nicsins.com
-          </a>
-          <a className="btn ghost" href={MAILTO_NIC}>
-            Or nicsins@gmail.com
+          <a className="btn primary" href={MAILTO_NIC}>
+            Email nicsins@gmail.com
           </a>
         </div>
         <p className="muted" style={{ marginTop: 16 }}>
