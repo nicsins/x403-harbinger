@@ -14,10 +14,28 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const keccakPath = join(repoRoot, "test-vectors/keccak.mjs");
 const secpPath = join(repoRoot, "test-vectors/vendor/secp256k1.js");
 
+type KeccakModule = {
+  hashPersonalMessage: (message: string) => Uint8Array;
+  keccak256: (data: Uint8Array) => Uint8Array;
+};
+type SecpPub = { toRawBytes: (compressed: boolean) => Uint8Array };
+type SecpSig = { r: bigint; s: bigint; recovery?: number };
+type SecpModule = {
+  utils: { precompute: () => void };
+  etc: { hmacSha256Sync: (key: Uint8Array, ...msgs: Uint8Array[]) => Uint8Array };
+  Signature: {
+    fromCompact: (compact: Uint8Array) => {
+      addRecoveryBit: (rec: number) => { recoverPublicKey: (digest: Uint8Array) => SecpPub };
+    };
+    prototype: { recoverPublicKey: (digest: Uint8Array) => SecpPub };
+  };
+  sign: (digest: Uint8Array, sk: Uint8Array) => SecpSig;
+};
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { hashPersonalMessage, keccak256 } = require(keccakPath) as typeof import("../../../../../test-vectors/keccak.mjs");
+const { hashPersonalMessage, keccak256 } = require(keccakPath) as KeccakModule;
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const secp = require(secpPath) as typeof import("../../../../../test-vectors/vendor/secp256k1.js");
+const secp = require(secpPath) as SecpModule;
 
 secp.utils.precompute();
 secp.etc.hmacSha256Sync = (key: Uint8Array, ...msgs: Uint8Array[]) => {
