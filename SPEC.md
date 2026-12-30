@@ -65,6 +65,8 @@ Harbinger binds to **HTTP 403** for missing or invalid grants on notify paths. T
 
 Subscribers **MUST** compare `payTo` in every 403 challenge and in discovery before sending USDC. Paying a different address does not produce a valid grant.
 
+For **verification only**, the server also credits USDC sent to configured **legacy** treasury addresses (historical receipts before a treasury migration). New payments **MUST** use current discovery `payTo`.
+
 ## 5. Grants (X403-HP-2)
 
 ### 5.1 Form
@@ -75,7 +77,7 @@ hp2.<txHash>.<unixSeconds>.<eip191Signature>
 
 - `txHash`: 32-byte hex (any case; normalized lowercase in the signed message).
 - `unixSeconds`: signing time; skew window **300 s** (±5 minutes).
-- `signature`: 65-byte hex ECDSA (Ethereum `personal_sign`).
+- `signature`: `0x`-prefixed hex. **EOA** `personal_sign` is 65 bytes; **ERC-1271** / **ERC-6492** wallet signatures may be longer (wire form allows up to **4096** bytes).
 
 ### 5.2 Signed message (UTF-8)
 
@@ -90,7 +92,7 @@ ts: <unixSeconds>
 
 `route` **MUST** be the pathname of the HTTP request being authorized, with any leading `/api` stripped (`/api/v1/stream` → `/v1/stream`).
 
-**Watch id is not part of the signed message.** Binding to a watch happens at redemption time via `X-Harbinger-Watch` and server-side state (see §5.5). Implementers **SHOULD** treat watch rebinding across watches with the same payment as a known limitation (see Report).
+**Watch id is not part of the signed message.** Binding to a watch happens at redemption time via `X-Harbinger-Watch` (or `?watch=` / JSON `watchId` on hooks) and server-side state (see §5.5). Implementers **SHOULD** treat watch rebinding across watches with the same payment as a known limitation (documented in this PR and `QA-CHECKLIST.md`).
 
 ### 5.3 EIP-191 canonicalization (hp2)
 
@@ -122,9 +124,10 @@ A settled tx is **prepaid credit** on the **first** watch id presented with a su
 | Mode | Quota | TTL from first redemption |
 |---|---|---|
 | `per-ping` | `min(floor(paidAtomic / priceAtomic), 10)` | `max(24h, watch window) + 5m` grace |
-| `session` | `288` requests (fair-use cap) | `max(24h, watch window) + 5m` grace |
+| `session` | `288` consumed uses (fair-use cap) | `max(24h, watch window) + 5m` grace |
 
-- **Fire** consumes **one** unit of quota inside the monitor store's atomic **fire** transition.
+- **Fire** on stream or hooks consumes **one** unit of quota inside the monitor store's atomic **fire** transition. Pending polls and opens do not consume.
+- **`POST /v1/patrol`** consumes **one** unit on each successful call (`consume: true`). When `X-Harbinger-Watch` is omitted, patrol defaults to `w_btc_10_1h`. Sign hp2 with `route: /v1/patrol`.
 - **No-move** at window end **MUST NOT** increment `used`.
 - Open monitors **MAY** extend `expiresAt` through `deadlineAt + 5m` so the final poll can complete.
 - After expiry or exhaustion, the binding record **is retained** so the tx **MUST NOT** be re-bound to another watch. **Unused credit is not refunded on-chain** — it is forfeited when the binding expires or is exhausted.
@@ -167,9 +170,9 @@ stateDiagram-v2
 2. Edge returns **403** `grant-required` with price, `payTo`, asset, and grant advert.
 3. Subscriber settles USDC on Base, builds hp2 for route `/v1/stream`.
 4. Subscriber retries with `X-Harbinger-Grant` (+ fresh signature each time).
-5. Edge returns **202** `pending` with `X-Harbinger-Monitor` and `pollAfter` (30 s suggested).
+5. Edge returns **`202`** `pending` (JSON) with `X-Harbinger-Monitor` and `pollAfter` (30 s suggested). With `Accept: text/event-stream`, the response is **`200`** and one SSE event (`pending`, `ping`, or terminal), then the connection closes.
 6. Subscriber polls with `X-Harbinger-Monitor`, same watch, same tx, **new** hp2 header each poll.
-7. Outcome: **200** `fired` (one receipt, `consumed: true`) or **200** `no-move` (`firedAt: null`, `consumed: false`).
+7. Outcome: **`200`** `fired` (one receipt, `consumed: true`) or **`200`** `no-move` (`firedAt: null`, `consumed: false`) for JSON clients.
 
 Long-lived SSE sockets **MUST NOT** be held for the watch window; SSE emits **one** event (`pending`, `ping`, or `no-move`) and closes.
 
@@ -199,6 +202,8 @@ sequenceDiagram
 | `X-Harbinger-Forbidden` | Response | On 403 | Machine reason (e.g. `grant-required`) |
 | `X-Harbinger-Grant` | Request | When paid | hp2 grant string |
 | `X-Harbinger-Watch` | Request | Watch-bound | Watch id from `/v1/watches` |
+| `?watch=` | Request | Alternate | Same as `X-Harbinger-Watch` on `GET /v1/stream` and `GET /v1/hooks` |
+| `watchId` (JSON) | Request | Hooks POST | Same as watch header on `POST /v1/hooks` body |
 | `X-Harbinger-Monitor` | Both | Poll/resume | Monitor id from open response |
 | `X-Harbinger-Renew` | Request | Optional | `1` to open a new monitor after terminal |
 | `X-Harbinger-Receipt` | Response | On fire | Receipt token |
@@ -240,7 +245,7 @@ For watches with two or more price legs, correlation is the mean pairwise **Pear
 
 ## 10. Webhooks
 
-`POST /v1/hooks` registers an `https` callback (validated against SSRF). On fire, the pump `POST`s the fired JSON once with:
+`POST /v1/hooks` registers an `https` callback (validated against SSRF). On fire, the cron hook pump `POST`s the fired JSON once (publisher schedule; default deployment: once daily at **12:00 UTC** via `vercel.json`, unless changed). Subscribers **SHOULD** poll `GET /v1/hooks` rather than rely on delivery latency. Delivery uses:
 
 | Header | Value |
 |---|---|
@@ -270,7 +275,7 @@ Well-known URI `harbinger` and media type `application/vnd.x403.harbinger+json` 
 
 | Area | Change |
 |---|---|
-| Polling vs §4 | Documented fresh hp2 per poll; single-use signature nonces (600 s). |
+| Polling vs §6 | Documented fresh hp2 per poll; single-use signature nonces (600 s). |
 | Billing | Replaced "fee only when fires" with prepaid quota, caps, TTL, no-move behavior, forfeiture. |
 | HP-1 | Removed normative HP-1/demo content from spec; hp1 deprecation window only. |
 | Money | Named USDC contract, decimals, atomic units, payTo matching rule. |

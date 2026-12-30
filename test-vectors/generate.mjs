@@ -77,6 +77,8 @@ for (const c of cases) {
   vectors.push({
     id: c.id,
     signer,
+    ...(c.route !== routeCanon ? { inputRoute: c.route } : {}),
+    ...(c.txHash !== c.txHash.toLowerCase() ? { inputTxHash: c.txHash } : {}),
     txHash: c.txHash.toLowerCase(),
     route: routeCanon,
     ts: c.ts,

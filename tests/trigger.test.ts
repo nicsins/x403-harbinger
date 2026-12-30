@@ -13,7 +13,20 @@ import { sharedMemoryStore } from "../lib/grant-store";
 import { MONITOR_FIRE_LUA, UpstashMonitorStore } from "../lib/monitor-store";
 import { PAID_NOTIFY } from "../lib/paid-notify";
 import * as protocol from "../lib/protocol";
-import { REAL_TX, mockRpc, defaultReceipts, withEnv, resetSharedStore, synthTx, transferLog } from "./helpers";
+import {
+  REAL_TX,
+  mockRpc,
+  receiptsForTestPayer,
+  mintHp2Grant,
+  testGrantAccount,
+  withEnv,
+  resetSharedStore,
+  synthTx,
+  transferLog,
+  PAY_TO_TOPIC,
+  USDC,
+  addrTopic,
+} from "./helpers";
 
 const BASE = "https://www.x403-harbinger.com";
 const T0 = Date.parse("2026-10-10T15:00:00Z");
@@ -55,8 +68,14 @@ const hooks = (headers: Record<string, string>, body: unknown) =>
       body: JSON.stringify(body),
     }),
   );
-const G = (tx: string) => ({ "X-Harbinger-Grant": `hp1.${tx}` });
 const W = (id: string) => ({ "X-Harbinger-Watch": id });
+let grantSeq = 0;
+async function grantHeaders(tx: string, route: string, sec?: number): Promise<Record<string, string>> {
+  const ts = sec ?? Math.floor(now / 1000) + grantSeq++;
+  return { "X-Harbinger-Grant": await mintHp2Grant(tx, route, ts) };
+}
+const gStream = (tx: string, sec?: number) => grantHeaders(tx, "/v1/stream", sec);
+const gHooks = (tx: string, sec?: number) => grantHeaders(tx, "/v1/hooks", sec);
 
 describe("quote as-of", () => {
   test("prefers regularMarketTime and marks a stale print", () => {
@@ -183,13 +202,14 @@ describe("paid stream and hooks", () => {
   let rpc: ReturnType<typeof mockRpc>;
   beforeEach(() => {
     now = T0;
+    grantSeq = 0;
     for (const k of Object.keys(book)) delete book[k];
     setClockForTests(() => now);
     installQuotes();
     setDnsLookupForTests(async () => ["93.184.216.34"]);
     restoreEnv = withEnv({ VERCEL_ENV: "production", GRANT_STORE: "memory", CRON_SECRET: "cron-test-secret" });
     resetSharedStore();
-    rpc = mockRpc(defaultReceipts());
+    rpc = mockRpc(receiptsForTestPayer());
     PAID_NOTIFY.stream = true;
     PAID_NOTIFY.hooks = true;
     PAID_NOTIFY.agentmail = false;
@@ -212,7 +232,7 @@ describe("paid stream and hooks", () => {
 
   test("first stream request is pending and does not spend; a later cross fires once", async () => {
     q("btc", 100, T0 - 30_000);
-    const opened = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const opened = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(opened.status, 202);
     const pending = (await opened.json()) as { status: string; monitorId: string; grant: { used: number }; consumed: boolean };
     assert.equal(pending.status, "pending");
@@ -222,13 +242,13 @@ describe("paid stream and hooks", () => {
 
     now = T0 + 120_000;
     q("btc", 150, T0 - 1);
-    const ignored = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const ignored = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(ignored.status, 202);
     assert.equal(((await ignored.json()) as { grant: { used: number } }).grant.used, 0);
 
     const asOf = T0 + 90_000;
     q("btc", 112, asOf);
-    const fired = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const fired = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(fired.status, 200);
     const body = (await fired.json()) as {
       status: string;
@@ -255,24 +275,25 @@ describe("paid stream and hooks", () => {
     assert.match(body.receipt, /^rcpt\.w_btc_10_1h\.c3fd6b6f\./);
     assert.equal((await sharedMemoryStore().get(REAL_TX))?.used, 1);
 
-    const again = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h"), "X-Harbinger-Monitor": pending.monitorId });
+    const again = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h"), "X-Harbinger-Monitor": pending.monitorId });
     assert.equal(again.status, 200);
     assert.equal(((await again.json()) as { receipt: string }).receipt, body.receipt);
     assert.equal((await sharedMemoryStore().get(REAL_TX))?.used, 1);
 
-    const exhausted = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const exhausted = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(exhausted.status, 403);
     assert.equal(exhausted.headers.get("X-Harbinger-Forbidden"), "grant-exhausted");
   });
 
   test("concurrent polls consume one unit and return one ping", async () => {
     q("btc", 100, T0 - 30_000);
-    assert.equal((await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") })).status, 202);
+    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 202);
     now = T0 + 60_000;
     q("btc", 130, T0 + 50_000);
+    const sec = Math.floor(now / 1000);
     const [a, b] = await Promise.all([
-      stream({ ...G(REAL_TX), ...W("w_btc_10_1h") }),
-      stream({ ...G(REAL_TX), ...W("w_btc_10_1h") }),
+      stream({ ...(await gStream(REAL_TX, sec)), ...W("w_btc_10_1h") }),
+      stream({ ...(await gStream(REAL_TX, sec + 1)), ...W("w_btc_10_1h") }),
     ]);
     assert.equal(a.status, 200);
     assert.equal(b.status, 200);
@@ -287,18 +308,18 @@ describe("paid stream and hooks", () => {
 
   test("monitor-held poll survives bare grant TTL until the deadline (HP-2)", async () => {
     q("btc", 100, T0 - 30_000);
-    const opened = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const opened = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(opened.status, 202);
     const pending = (await opened.json()) as { monitorId: string; deadlineAt: string };
     const binding = await sharedMemoryStore().get(REAL_TX);
     assert.ok(binding);
     // Simulate early bind: bare TTL lapsed while the monitor window is still open.
     binding!.expiresAt = now - 1_000;
-    const denied = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const denied = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(denied.status, 403);
     assert.equal(denied.headers.get("X-Harbinger-Forbidden"), "grant-expired");
     const held = await stream({
-      ...G(REAL_TX),
+      ...(await gStream(REAL_TX)),
       ...W("w_btc_10_1h"),
       "X-Harbinger-Monitor": pending.monitorId,
     });
@@ -313,7 +334,7 @@ describe("paid stream and hooks", () => {
     now = T0 + 90_000;
     q("btc", 120, T0 + 80_000);
     const fired = await stream({
-      ...G(REAL_TX),
+      ...(await gStream(REAL_TX)),
       ...W("w_btc_10_1h"),
       "X-Harbinger-Monitor": pending.monitorId,
     });
@@ -324,11 +345,11 @@ describe("paid stream and hooks", () => {
 
   test("no move at the deadline does not consume and is idempotent", async () => {
     q("btc", 100, T0 - 30_000);
-    const opened = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const opened = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     const pending = (await opened.json()) as { monitorId: string };
     now = T0 + HOUR + 1_000;
     q("btc", 101, T0 + HOUR - 2_000);
-    const done = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const done = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(done.status, 200);
     const body = (await done.json()) as { status: string; firedAt: null; consumed: boolean; monitorId: string; grant: { used: number }; note: string };
     assert.equal(body.status, "no-move");
@@ -337,7 +358,7 @@ describe("paid stream and hooks", () => {
     assert.equal(body.grant.used, 0);
     assert.match(body.note, /not consumed/);
     assert.equal((await sharedMemoryStore().get(REAL_TX))?.used, 0);
-    const again = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const again = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     const body2 = (await again.json()) as { status: string; monitorId: string; grant: { used: number } };
     assert.equal(body2.status, "no-move");
     assert.equal(body2.monitorId, pending.monitorId);
@@ -347,23 +368,23 @@ describe("paid stream and hooks", () => {
 
   test("stale and provider-error samples do not fire, including at the deadline", async () => {
     q("btc", 100, T0 - QUOTE_MAX_AGE_MS - 5_000, { stale: true });
-    const blocked = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const blocked = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(blocked.status, 503);
     assert.equal(((await blocked.json()) as { error: string }).error, "quote-stale");
     assert.equal((await sharedMemoryStore().get(REAL_TX))?.used, 0);
 
     q("btc", 100, T0 - 10_000);
-    assert.equal((await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") })).status, 202);
+    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 202);
     now = T0 + 30_000;
     q("btc", 180, T0 + 20_000, { stale: true });
-    assert.equal((await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") })).status, 202);
+    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 202);
     q("btc", 180, T0 + 20_000, { ok: false });
-    assert.equal((await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") })).status, 202);
+    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 202);
     assert.equal((await sharedMemoryStore().get(REAL_TX))?.used, 0);
 
     now = T0 + HOUR + 1;
     q("btc", 180, now - 1_000, { stale: true });
-    const done = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const done = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(((await done.json()) as { status: string }).status, "no-move");
     assert.equal((await sharedMemoryStore().get(REAL_TX))?.used, 0);
   });
@@ -371,19 +392,19 @@ describe("paid stream and hooks", () => {
   test("multi-leg correlation is measured over the window", async () => {
     q("eth", 100, T0 - 5_000);
     q("btc", 100, T0 - 5_000);
-    assert.equal((await stream({ ...G(REAL_TX), ...W("w_eth_btc_join") })).status, 202);
+    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_eth_btc_join") })).status, 202);
     for (let i = 1; i <= 7; i++) {
       now = T0 + i * 60_000;
       const px = 100 * (1 + 0.002 * i);
       q("eth", px, now);
       q("btc", px, now);
-      const step = await stream({ ...G(REAL_TX), ...W("w_eth_btc_join") });
+      const step = await stream({ ...(await gStream(REAL_TX)), ...W("w_eth_btc_join") });
       assert.equal(step.status, 202, `step ${i}`);
     }
     now = T0 + 8 * 60_000;
     q("eth", 106, now);
     q("btc", 106, now);
-    const fired = await stream({ ...G(REAL_TX), ...W("w_eth_btc_join") });
+    const fired = await stream({ ...(await gStream(REAL_TX)), ...W("w_eth_btc_join") });
     assert.equal(fired.status, 200);
     const body = (await fired.json()) as {
       correlation: number | null;
@@ -405,19 +426,19 @@ describe("paid stream and hooks", () => {
   });
 
   test("a mail watch is refused before the tx is bound", async () => {
-    const mail = await stream({ ...G(REAL_TX), ...W("w_eth_funding") });
+    const mail = await stream({ ...(await gStream(REAL_TX)), ...W("w_eth_funding") });
     assert.equal(mail.status, 400);
     assert.equal(((await mail.json()) as { error: string }).error, "watch-not-on-price-trigger");
     assert.equal(await sharedMemoryStore().get(REAL_TX), null);
     q("btc", 100, T0 - 1_000);
-    assert.equal((await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") })).status, 202);
+    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 202);
   });
 
   test("SSE pending event closes without a fake ping", async () => {
     q("btc", 100, T0 - 1_000);
     const res = await streamGET(
       new Request(`${BASE}/v1/stream`, {
-        headers: { accept: "text/event-stream", ...G(REAL_TX), ...W("w_btc_10_1h") },
+        headers: { accept: "text/event-stream", ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") },
       }),
     );
     assert.equal(res.status, 200);
@@ -446,7 +467,7 @@ describe("paid stream and hooks", () => {
     }) as typeof fetch;
 
     q("btc", 100, T0 - 5_000);
-    const reg = await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" });
+    const reg = await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" });
     assert.equal(reg.status, 202);
     const opened = (await reg.json()) as { grant: { used: number }; hookSecret: string; monitorId: string; status: string };
     assert.equal(opened.status, "pending");
@@ -465,7 +486,7 @@ describe("paid stream and hooks", () => {
     const quietBody = (await quiet.json()) as { noMove: number; delivered: number };
     assert.equal(quietBody.noMove, 1);
     assert.equal(quietBody.delivered, 0);
-    const replay = await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" });
+    const replay = await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" });
     assert.equal(((await replay.json()) as { status: string }).status, "no-move");
     assert.equal((await sharedMemoryStore().get(REAL_TX))?.used, 0);
     rpc.restore();
@@ -488,7 +509,7 @@ describe("paid stream and hooks", () => {
       pumpPOST(new Request(`${BASE}/api/cron/notify-pump`, { method: "POST", headers: { authorization: "Bearer cron-test-secret" } }));
 
     q("btc", 100, T0 - 5_000);
-    const reg = await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" });
+    const reg = await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" });
     const secret = ((await reg.json()) as { hookSecret: string }).hookSecret;
     now = T0 + 60_000;
     q("btc", 120, T0 + 50_000);
@@ -528,7 +549,7 @@ describe("paid stream and hooks", () => {
       return original(url as never, init as never);
     }) as typeof fetch;
     q("btc", 100, T0 - 5_000);
-    assert.equal((await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" })).status, 202);
+    assert.equal((await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" })).status, 202);
     now = T0 + 60_000;
     q("btc", 125, T0 + 40_000);
     const pump = () =>
@@ -543,14 +564,14 @@ describe("paid stream and hooks", () => {
   test("private callbacks are rejected and a rebinding address is not fetched", async () => {
     for (const url of ["http://example.com/hook", "https://127.0.0.1/hook", "https://169.254.169.254/", "https://10.1.1.1/hook"]) {
       resetSharedStore();
-      const r = await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: url });
+      const r = await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: url });
       assert.equal(r.status, 400, url);
       assert.equal(((await r.json()) as { error: string }).error, "callback-invalid");
       assert.equal((await sharedMemoryStore().get(REAL_TX))?.used ?? 0, 0);
     }
     resetSharedStore();
     q("btc", 100, T0 - 5_000);
-    assert.equal((await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" })).status, 202);
+    assert.equal((await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: "https://hooks.example/notify" })).status, 202);
     setDnsLookupForTests(async () => ["127.0.0.1"]);
     let posts = 0;
     const original = globalThis.fetch;
@@ -623,12 +644,21 @@ describe("paid stream and hooks", () => {
   test("a second synth tx still binds after a no-move on the first", async () => {
     const tx = synthTx(77);
     rpc.restore();
-    rpc = mockRpc({ [tx]: { status: "0x1", blockNumber: "0x1", logs: [transferLog(220000)] }, ...defaultReceipts() });
+    const p = testGrantAccount.address;
+    rpc = mockRpc({
+      ...receiptsForTestPayer(),
+      [tx]: {
+        status: "0x1",
+        blockNumber: "0x1",
+        from: p,
+        logs: [transferLog(220000, PAY_TO_TOPIC, USDC, addrTopic(p))],
+      },
+    });
     q("btc", 100, T0 - 1_000);
-    assert.equal((await stream({ ...G(tx), ...W("w_btc_10_1h") })).status, 202);
+    assert.equal((await stream({ ...(await gStream(tx)), ...W("w_btc_10_1h") })).status, 202);
     now = T0 + HOUR + 10;
     q("btc", 100, T0 + 1_000);
-    const done = await stream({ ...G(tx), ...W("w_btc_10_1h") });
+    const done = await stream({ ...(await gStream(tx)), ...W("w_btc_10_1h") });
     assert.equal(((await done.json()) as { status: string; grant: { used: number } }).status, "no-move");
     assert.equal((await sharedMemoryStore().get(tx))?.used, 0);
   });

@@ -7,9 +7,11 @@ Automated assist (no spend):
 ```bash
 npm install
 npm run vectors:verify
-npm run test:conformance    # skips if host unreachable; set HARBINGER_SKIP_LIVE=1 to force skip
-npm run test:unit
+npm run test:conformance    # fails if host unreachable unless CONFORMANCE_ALLOW_OFFLINE=1
+npm run test:unit           # hp2 route fixtures (post–QA B fix); hp1 sunset no longer fails suite
 ```
+
+Example grants vs vectors: `tests/examples-grant.test.ts` (included in `test:unit`).
 
 | # | Claim | How to verify |
 |---|---|---|

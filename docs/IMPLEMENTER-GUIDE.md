@@ -2,7 +2,16 @@
 
 End-to-end **paid watch** on the live finance watches. Assumes `x403-HARBINGER/1.0` and USDC on Base.
 
-**Safety:** Do not send mainnet USDC unless you intend to pay. The reference client defaults to **dry-run**. Real transfer requires `--live-pay` (not exercised in QA automation).
+**Safety:** Do not send mainnet USDC unless you intend to pay. Examples default to **dry-run** / throwaway keys. Real redemption uses a tx you already sent (see reference client).
+
+Runnable examples (quoted below):
+
+| Language | File |
+|---|---|
+| TypeScript / Node (viem) | `examples/hp2-grant.mjs` |
+| Python (eth-account 0.14) | `examples/hp2-grant.py` |
+| Webhook HMAC | `examples/webhook-hmac.mjs` |
+| Handshake client | `examples/harbinger-client.mjs` |
 
 ## 1. Discovery
 
@@ -69,16 +78,24 @@ Dry-run (no chain):
 [dry-run] transfer 220000 atomic USDC to <payTo> tx=0x<your-tx>
 ```
 
+The publisher also credits **legacy** `payTo` addresses for old receipts only (see SPEC §4); new payments **MUST** use current discovery `payTo`.
+
 ## 5. EIP-191 signing (hp2)
 
-Canonical UTF-8 message (`ROUTE` must be `/v1/stream` for stream polls):
+Canonical UTF-8 message (`route` is the request pathname without a leading `/api` prefix):
 
 ```text
 X403-HP-2 grant
 tx: <txHash lowercase>
-route: /v1/stream
+route: <canonical path>
 ts: <unixSeconds>
 ```
+
+| Rail | Signed `route` |
+|---|---|
+| Stream poll / open | `/v1/stream` |
+| Webhook register / poll | `/v1/hooks` |
+| Patrol | `/v1/patrol` |
 
 **Exact bytes signed** (EIP-191):
 
@@ -86,17 +103,24 @@ ts: <unixSeconds>
 0x19 + "Ethereum Signed Message:\n" + len(message) + message_utf8
 ```
 
-Example for `ts = 1700000000` (hex in `test-vectors/signatures.json`).
+Fixed test vector `stream-basic` (`ts = 1700000000`) is in `test-vectors/signatures.json`. Offline check:
+
+```bash
+node examples/hp2-grant.mjs --vector stream-basic
+python3 examples/hp2-grant.py --vector stream-basic   # pip install 'eth-account==0.14.0'
+```
 
 Grant header:
 
 ```text
-hp2.<txHash>.<ts>.<0x-prefixed-65-byte-sig>
+hp2.<txHash>.<ts>.<0x-prefixed-signature>
 ```
 
-### TypeScript (viem)
+EOA signatures are 65 bytes (130 hex chars after `0x`). ERC-1271 / ERC-6492 smart-wallet signatures may be longer (up to 4096 bytes in the wire form).
 
-```typescript
+### TypeScript (viem) — `examples/hp2-grant.mjs`
+
+```javascript
 import { privateKeyToAccount } from "viem/accounts";
 
 const route = "/v1/stream";
@@ -106,7 +130,7 @@ const sig = await payer.signMessage({ message });
 const grant = `hp2.${txHash}.${ts}.${sig}`;
 ```
 
-### Python (eth_account)
+### Python (eth_account 0.14) — `examples/hp2-grant.py`
 
 ```python
 from eth_account import Account
@@ -118,11 +142,14 @@ message = (
     f"route: /v1/stream\n"
     f"ts: {ts}"
 )
-signed = Account.sign_message(encode_defunct(text=message), private_key)
-grant = f"hp2.{tx_hash}.{ts}.{signed.signature.hex()}"
+signed = Account.sign_message(encode_defunct(text=message), private_key=private_key)
+sig = signed.signature.to_0x_hex()  # required 0x prefix for HP2_GRANT_RE
+grant = f"hp2.{tx_hash}.{ts}.{sig}"
 ```
 
-## 6. Open monitor
+## 6. Open monitor (stream)
+
+Watch id: header `X-Harbinger-Watch` **or** query `?watch=` on `GET /v1/stream` / `GET /v1/hooks`.
 
 ```bash
 GRANT="hp2...."
@@ -133,15 +160,17 @@ curl -sS -D - -o /tmp/open.json \
   "$ORIGIN/v1/stream"
 ```
 
-Expect `202`, body `status: "pending"`, header `X-Harbinger-Monitor: mon_…`.
+JSON clients expect **`202`** with `status: "pending"` and `X-Harbinger-Monitor: mon_…`.
+
+With `Accept: text/event-stream`, the edge returns **`200`** and one SSE event (`pending`, `ping`, or terminal), then closes.
 
 ## 7. Poll and renew
 
-Each poll needs a **new** hp2 signature (same tx, new `ts`).
+Each poll needs a **new** hp2 signature (same tx, same **route**, new `ts`).
 
 ```bash
 MON=$(jq -r .monitorId /tmp/open.json)
-# build GRANT2 with fresh ts + signature
+# build GRANT2 with fresh ts + signature for route /v1/stream
 curl -sS \
   -H "Accept: application/json" \
   -H "X-Harbinger-Watch: $WATCH" \
@@ -150,7 +179,14 @@ curl -sS \
   "$ORIGIN/v1/stream"
 ```
 
-When `pollAfter` (30 s) elapses, poll again until `fired` or `no-move`.
+**Polling loop (sketch):** after open, repeat until `fired` or `no-move`:
+
+1. Wait until `pollAfter` (30 s) from the last response.
+2. Mint `GRANT2` with a **new** `ts` (second resolution) and sign `/v1/stream`.
+3. `GET /v1/stream` with watch, monitor, and grant headers.
+4. Stop on terminal `status`.
+
+**Replay warning:** `ts` is whole seconds; ECDSA is deterministic. Two signatures in the **same** second for the same tx/route are identical — the second request gets `grant-replayed`. Space polls by at least one second, preferably use `pollAfter`.
 
 **Renew** after a terminal result if quota remains:
 
@@ -176,22 +212,50 @@ On fire, persist:
 - Header `X-Harbinger-Receipt` (e.g. `rcpt.w_btc_10_1h.<txPrefix>.<random>`).
 - JSON `receipt` field and `settleTx`.
 
-## 10. Webhook optional path
+## 10. Webhook path
+
+Registration and polls **MUST** sign `route: /v1/hooks` (do not reuse a `/v1/stream` grant). Body may include `watchId` instead of the watch header.
 
 ```bash
+# GRANT_HOOKS = fresh hp2 for /v1/hooks
 curl -sS -X POST "$ORIGIN/v1/hooks" \
   -H "Content-Type: application/json" \
   -H "X-Harbinger-Watch: $WATCH" \
-  -H "X-Harbinger-Grant: $GRANT" \
+  -H "X-Harbinger-Grant: $GRANT_HOOKS" \
   -d '{"callbackUrl":"https://your.app/hook"}'
 ```
 
-Verify delivery MAC:
+Hook **403** responses are only `{"forbidden":"<reason>"}` (no challenge `payTo` fields).
+
+Poll hook result:
+
+```bash
+curl -sS -H "Accept: application/json" \
+  -H "X-Harbinger-Grant: $GRANT_HOOKS_POLL" \
+  -H "X-Harbinger-Watch: $WATCH" \
+  -H "X-Harbinger-Monitor: $MON" \
+  "$ORIGIN/v1/hooks"
+```
+
+Without `X-Harbinger-Monitor`, `GET /v1/hooks` may resolve the monitor by grant + watch.
+
+Verify delivery MAC (`examples/webhook-hmac.mjs`):
 
 ```text
 X-Harbinger-Signature: sha256=<hmac-sha256-hex of raw body with hookSecret>
 ```
 
+The pump delivers fired JSON on a schedule (Vercel cron `0 12 * * *` UTC unless your deployment changes it). Polling is still recommended.
+
+## Patrol (quota)
+
+Each successful `POST /v1/patrol` **consumes one** prepaid unit (same binding as stream). Default watch when the header is omitted: `w_btc_10_1h`. Sign `route: /v1/patrol`.
+
 ## Reference client
 
-See `examples/harbinger-client.mjs` — dry-run by default; `--live-pay` performs real USDC (disabled in CI).
+`examples/harbinger-client.mjs` — dry-run by default (discovery + 403 only). With `--live-pay` it **redeems** a grant for a **tx you already paid** (`--tx-hash` + `--private-key`); it does not send USDC or poll. See §7 for polling.
+
+```bash
+node examples/harbinger-client.mjs
+node examples/harbinger-client.mjs --live-pay --private-key 0x... --tx-hash 0x...
+```

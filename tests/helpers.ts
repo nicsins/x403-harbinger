@@ -1,5 +1,50 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { privateKeyToAccount } from "viem/accounts";
+import { hp2Message } from "../lib/grant";
+
+/** Pinned “now” for route/monitor tests: before hp1 sunset, stable deadlines. */
+export const TEST_CLOCK_MS = Date.parse("2026-10-21T23:00:00Z");
+
+/** Documented throwaway key (test-vectors/keys.json). Never a funded wallet. */
+export const TEST_GRANT_PRIVATE_KEY =
+  "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as const;
+export const testGrantAccount = privateKeyToAccount(TEST_GRANT_PRIVATE_KEY);
+
+let hp2Seq = 0;
+export function resetHp2Seq(): void {
+  hp2Seq = 0;
+}
+
+export async function mintHp2Grant(txHash: string, route: string, ts?: number): Promise<string> {
+  const sec = ts ?? Math.floor(TEST_CLOCK_MS / 1000) + hp2Seq++;
+  const sig = await testGrantAccount.signMessage({ message: hp2Message(txHash, route, sec) });
+  return `hp2.${txHash}.${sec}.${sig}`;
+}
+
+export async function grantHeader(txHash: string, route: string): Promise<Record<string, string>> {
+  return { "X-Harbinger-Grant": await mintHp2Grant(txHash, route) };
+}
+
+/** RPC receipts with USDC paid by `testGrantAccount` (hp2 signer matches payer). */
+export function receiptsForTestPayer(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const p = testGrantAccount.address;
+  return {
+    [REAL_TX]: {
+      status: "0x1",
+      blockNumber: "0x1",
+      from: p,
+      logs: [transferLog(220000, PAY_TO_TOPIC, USDC, addrTopic(p))],
+    },
+    [MARKET_TX]: {
+      status: "0x1",
+      blockNumber: "0x1",
+      from: p,
+      logs: [transferLog(4000, PAY_TO_TOPIC, USDC, addrTopic(p))],
+    },
+    ...extra,
+  };
+}
 
 export const REAL_TX = "0xc3fd6b6fbfb0da9b9412225be0e1a0bad35dde6cfd3cc2bbe585c333e85d60ef"; // 0.22 USDC, w_btc_10_1h
 export const MARKET_TX = "0x72c0fb2f90b212492c4faf1253f6bced09fb6cd5e70ab7bc911948f4d9994a8d"; // 0.004 USDC marketplace settle

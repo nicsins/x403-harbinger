@@ -28,13 +28,15 @@ Hooks rail may return `{ "forbidden": "<reason>" }` with the same reason strings
 | `watch-not-on-price-trigger` | Mail-only watch on stream/hooks | Use a finance watch with price legs |
 | `callback-invalid` | Webhook URL not safe https | Use public https URL; see `lib/hook-delivery.ts` |
 
-Webhook registration may include `"reason": "https-required"`, `"host"`, `"private-ip"`, etc.
+Webhook registration (`callback-invalid` body) may include `"reason": "https-required"`, `"host"`, `"private-ip"`, `"userinfo"`, `"metadata"`, or `"callback-invalid"`.
+
+`POST /v1/rails/agentmail` with unknown `action` returns **400** `{ "error": "unknown action" }`.
 
 ## 404
 
 | `error` | Cause | Client fix |
 |---|---|---|
-| `monitor-not-found` | Bad `X-Harbinger-Monitor` or grant/watch mismatch | Open or resume correct monitor |
+| `monitor-not-found` | Unknown monitor id, monitor for another grant/watch, or **no monitor opened yet** for this grant+watch | Open or resume correct monitor; on `GET /v1/hooks` pass `X-Harbinger-Monitor` or open first |
 
 ## 409
 
@@ -51,6 +53,7 @@ Webhook registration may include `"reason": "https-required"`, `"host"`, `"priva
 | `paid-notify-paused` | **No** | Stream/hooks/agentmail paused | Do not pay; use free discovery paths |
 | `quote-stale` / `quote-unavailable` | No | Cannot open monitor | Retry; no quota consumed |
 | `cron-secret-missing` | N/A | Pump misconfigured | Operator-only |
+| `cron-unauthorized` | N/A | Wrong/missing `Authorization: Bearer` on pump | Operator-only |
 
 ## Example: grant-required challenge
 

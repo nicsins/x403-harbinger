@@ -22,7 +22,7 @@ describe("live Base receipts (read-only)", { skip }, () => {
   });
   test("full gate on live receipts: bind, replay, cross-watch, marketplace, fake", async () => {
     const store = new MemoryGrantStore();
-    const now = Date.now();
+    const now = Date.parse("2026-10-01T15:40:00Z");
     const go = (tx: string, w: GrantWatch) => checkGrant(`hp1.${tx}`, w.id, w, { consume: true, store, now });
     assert.ok((await go(REAL_TX, W10)).ok);
     assert.equal((await go(REAL_TX, W10)).ok, false);

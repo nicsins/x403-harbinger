@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * Minimal Harbinger hp2 handshake client.
- * Default: dry-run (no chain writes). Real USDC only with --live-pay (do not run in CI).
+ * Default: dry-run (discovery + 403 challenge only; no chain writes).
+ * --live-pay redeems a grant for a USDC tx you already sent (does not transfer or poll).
  *
  * Usage:
  *   node examples/harbinger-client.mjs --origin https://www.x403-harbinger.com --watch w_btc_10_1h
- *   node examples/harbinger-client.mjs --live-pay --private-key 0x...   # spends real USDC
+ *   node examples/harbinger-client.mjs --live-pay --private-key 0x... --tx-hash 0x...
  */
 import { parseArgs } from "node:util";
 
@@ -57,7 +58,7 @@ async function main() {
     console.log("\n[dry-run] Would pay USDC to", disc.payTo, "for", ch.body?.price);
     console.log("[dry-run] sign message:\n" + hp2Message(fakeTx, "/v1/stream", ts));
     console.log("[dry-run] Then GET /v1/stream with X-Harbinger-Grant and poll with fresh signatures.");
-    console.log("\nPass --live-pay --private-key <key> to execute a real transfer (not run in QA).");
+    console.log("\nPass --live-pay with --private-key and --tx-hash after you send USDC yourself (not run in QA).");
     return;
   }
 

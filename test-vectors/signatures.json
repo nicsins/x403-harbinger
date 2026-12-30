@@ -18,6 +18,7 @@
     {
       "id": "patrol-strip-api",
       "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+      "inputRoute": "/api/v1/patrol",
       "txHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "route": "/v1/patrol",
       "ts": 1700000001,
@@ -29,6 +30,7 @@
     {
       "id": "hooks-mixed-case-tx",
       "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+      "inputTxHash": "0xAbCdEfababababababababababababababababababababababababababababab",
       "txHash": "0xabcdefababababababababababababababababababababababababababababab",
       "route": "/v1/hooks",
       "ts": 1731000000,

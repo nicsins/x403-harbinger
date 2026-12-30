@@ -13,7 +13,9 @@ const dir = dirname(fileURLToPath(import.meta.url));
 const doc = JSON.parse(readFileSync(join(dir, "signatures.json"), "utf8"));
 
 function hp2Message(txHash, route, ts) {
-  return `X403-HP-2 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nts: ${ts}`;
+  let p = route;
+  if (p.startsWith("/api/")) p = p.slice(4);
+  return `X403-HP-2 grant\ntx: ${txHash.toLowerCase()}\nroute: ${p}\nts: ${ts}`;
 }
 
 function eip191PayloadUtf8(message) {
@@ -35,6 +37,22 @@ function ethAddressFromPub(pub) {
 
 let failed = 0;
 for (const v of doc.vectors) {
+  if (v.inputRoute) {
+    const fromInput = hp2Message(v.txHash, v.inputRoute, v.ts);
+    if (fromInput !== v.messageUtf8) {
+      console.error(`FAIL ${v.id}: inputRoute normalization mismatch`);
+      failed++;
+      continue;
+    }
+  }
+  if (v.inputTxHash) {
+    const fromTx = hp2Message(v.inputTxHash, v.route, v.ts);
+    if (fromTx !== v.messageUtf8) {
+      console.error(`FAIL ${v.id}: inputTxHash case normalization mismatch`);
+      failed++;
+      continue;
+    }
+  }
   const expected = hp2Message(v.txHash, v.route, v.ts);
   if (v.messageUtf8 !== expected) {
     console.error(`FAIL ${v.id}: messageUtf8 mismatch`);
