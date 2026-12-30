@@ -17,7 +17,8 @@ if (!key?.trim()) {
   console.error("HP2_GRANT_PRIVATE_KEY required");
   process.exit(2);
 }
-const ts = Math.floor(Date.now() / 1000);
+const nowMs = Number(process.env.SANDBOX_NOW_MS || Date.now());
+const ts = Number(process.env.HARBINGER_GRANT_TS || Math.floor(nowMs / 1000));
 const message = `X403-HP-2.1 grant\ntx: ${tx.toLowerCase()}\nroute: /v1/stream\nwatch: ${watch}\nts: ${ts}`;
 const account = privateKeyToAccount(key.trim());
 const signature = await account.signMessage({ message });

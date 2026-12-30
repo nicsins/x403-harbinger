@@ -37,6 +37,8 @@ export async function runClientMode(opts: {
     X403_VALIDATE_ORIGIN: sb.origin,
     HARBINGER_TX_HASH: tx,
     HARBINGER_WATCH: "w_test_fast",
+    SANDBOX_NOW_MS: String(sb.clock.now()),
+    HARBINGER_GRANT_TS: String(Math.floor(sb.clock.now() / 1000)),
     HP2_GRANT_PRIVATE_KEY: keys.privateKey,
     GRANT_PRIVATE_KEY: keys.privateKey,
   };
