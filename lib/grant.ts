@@ -501,15 +501,8 @@ export async function isValidGrant(
     return true;
   }
 
-  const ok = await verifyBaseUsdcGrant(txHash, minUsdc);
-  if (ok && store) {
-    try {
-      await store.markCrawlTx(txHash);
-    } catch {
-      return false;
-    }
-  }
-  return ok;
+  // Crawl requires a verified signed header (hp2 / hp2.1); unsigned hp1/tx-only grants are not accepted.
+  return false;
 }
 
 export type GrantWatch = { id: string; priceUsdc: number; billing: "per-ping" | "session"; /** Watch window; grant TTL is at least this long. */ windowMs?: number };

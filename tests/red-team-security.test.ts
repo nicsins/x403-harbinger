@@ -12,6 +12,7 @@ import {
   isCanonicalEoaSignature,
   isValidGrant,
   parseHp2Grant,
+  parseHp21Grant,
   signedGrantContentNonceKey,
   type GrantWatch,
 } from "../lib/grant";
@@ -195,7 +196,7 @@ describe("MED-1 terminal monitor grant revival", () => {
         headers: {
           accept: "application/json",
           "X-Harbinger-Watch": W10.id,
-          "X-Harbinger-Grant": await mintHp2Grant(REAL_TX, ROUTE, sec(now)),
+          "X-Harbinger-Grant": await mintHp2Grant(REAL_TX, ROUTE, sec(now) + 2),
           "X-Harbinger-Monitor": monitorId,
         },
       }),
