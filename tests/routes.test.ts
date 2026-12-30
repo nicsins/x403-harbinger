@@ -268,8 +268,15 @@ describe("hotfix: paid notify paused per endpoint", () => {
   test("paused endpoints never redeem or consume a grant", async () => {
     assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 503);
     assert.equal((await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: HOOK_URL })).status, 503);
-    const send = async () =>
-      mailPOST(new Request(`${BASE}/v1/rails/agentmail`, { method: "POST", headers: { ...(await gMail(REAL_TX)), "content-type": "application/json" }, body: JSON.stringify({ action: "send", watchId: "w_btc_10_1h" }) }));
+    const pausedMailHeaders = await gMail(REAL_TX);
+    const send = () =>
+      mailPOST(
+        new Request(`${BASE}/v1/rails/agentmail`, {
+          method: "POST",
+          headers: { ...pausedMailHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ action: "send", watchId: "w_btc_10_1h" }),
+        }),
+      );
     assert.equal((await send()).status, 503);
     assert.equal(rpc.calls.length, 0);
     PAID_NOTIFY.stream = true;
