@@ -103,7 +103,7 @@ export const MAIL_WATCHES: Watch[] = [
   {
     id: "w_btc_whale",
     name: "BTC whale + volume",
-    thesis: "A known cluster moves > 400 BTC and spot volume confirms within 8s. The join is the edge.",
+    thesis: "A whale transfer with confirming spot volume within 8s. The join is the edge.",
     logic: "all",
     windowMs: 8_000,
     advantageMs: 620,
@@ -173,7 +173,6 @@ export const SERVICES = [
     path: "/v1/stream",
     kind: "notify",
     price: "0.02-0.22 USDC",
-    crawls24h: 1840,
     note: "Grant-required event stream. 403 until grant.",
   },
   {
@@ -183,7 +182,6 @@ export const SERVICES = [
     path: "/v1/agency",
     kind: "catalog",
     price: "discovery free / patrol grant-required",
-    crawls24h: 96,
     note: "Persistent watch book. Crypto, FX, equity. Correlation is the product.",
   },
   {
@@ -193,17 +191,15 @@ export const SERVICES = [
     path: "/v1/tape",
     kind: "desk",
     price: "free last print",
-    crawls24h: 240,
     note: "Public movers. Hot coins, G10, Tesla. No grant.",
   },
   {
     id: "svc_grokzilla",
     name: "Grokzilla.shop",
     host: "grokzilla.shop",
-    path: "/.well-known/harbinger",
+    path: "/",
     kind: "crawler",
-    price: "0.05 USDC / crawl",
-    crawls24h: 420,
+    price: "listed",
     note: "Listed crawler target. Pay-per-index.",
   },
   {
@@ -213,18 +209,16 @@ export const SERVICES = [
     path: "/",
     kind: "network",
     price: "listed",
-    crawls24h: 48,
     note: "Creative network. The other shop window.",
   },
   {
     id: "svc_agentmail",
     name: "AgentMail rail",
-    host: "agentmail.to",
+    host: "this-edge",
     path: "/v1/rails/agentmail",
     kind: "rail",
-    price: "surcharge 0.01 USDC",
-    crawls24h: 96,
-    note: "Durable delivery. Sleeping agents still get the ping.",
+    price: "paused",
+    note: "AgentMail send stays paused. Do not pay for it.",
   },
 ];
 

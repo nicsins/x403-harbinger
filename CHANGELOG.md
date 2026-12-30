@@ -2,6 +2,17 @@
 
 ## [1.1.0] — 2026-12-30
 
+### Release and security
+
+- Tagged [v1.1](https://github.com/nicsins/x403-harbinger/releases/tag/v1.1).
+  hp2.1 is the preferred signed grant; hp2 remains accepted during the transition.
+- Added the x403-validate conformance engine (preview): 67 of 71 MUST rules
+  covered and 4 exempt.
+- Deployed security fixes for signature canonicalization, replay protection,
+  the crawl gate and expired grants. Thanks to Frankie for the security review
+  and to Kiln for deploying the fixes (#31).
+- Linked the [Agentic Commerce Deep Dive](https://nicsins.github.io/agentic-commerce-deep-dive/).
+
 ### Licensing
 
 From **v1.1** onward:

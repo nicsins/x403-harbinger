@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { DEMO_GRANT, H, WATCHES } from "@/lib/protocol";
+import { H, WATCHES } from "@/lib/protocol";
 
 export default function NotifyPage() {
   const [watchId, setWatchId] = useState(WATCHES[0]!.id);
@@ -11,13 +11,12 @@ export default function NotifyPage() {
   const [busy, setBusy] = useState(false);
   const watch = WATCHES.find((w) => w.id === watchId) ?? WATCHES[0]!;
 
-  async function fire(withGrant: boolean) {
+  async function fire() {
     setBusy(true);
     const res = await fetch("/v1/stream?watch=" + watch.id, {
       headers: {
         [H.watch]: watch.id,
         accept: mode === "sse" ? "text/event-stream" : "application/json",
-        ...(withGrant ? { [H.grant]: DEMO_GRANT } : {}),
       },
     });
     setStatus(res.status);
@@ -30,7 +29,7 @@ export default function NotifyPage() {
       <section>
         <p className="tape">GET /v1/stream · notify desk</p>
         <h1 className="display">Settle a ping</h1>
-        <p className="muted">Without a grant the desk answers 403. With hp1 it opens a pending watch and pings only after a real move. No move leaves the grant unspent.</p>
+        <p className="muted">Without a grant the desk answers 403. With a signed hp2.1 grant it opens a pending watch and pings only after a real move. No move leaves the grant unspent.</p>
       </section>
       <section className="grid-3">
         <article className="panel">
@@ -43,8 +42,8 @@ export default function NotifyPage() {
           <p className="muted" style={{ marginTop: 12 }}>{watch.thesis}</p>
           <div className="row" style={{ marginTop: 16 }}>
             <button className="btn ghost" disabled={busy} onClick={() => setMode(mode === "json" ? "sse" : "json")}>Accept {mode}</button>
-            <button className="btn ghost" disabled={busy} onClick={() => fire(false)}>Challenge</button>
-            <button className="btn primary" disabled={busy} onClick={() => fire(true)}>Grant {DEMO_GRANT}</button>
+            <button className="btn ghost" disabled={busy} onClick={() => fire()}>Challenge</button>
+            <a className="btn primary" href="/spec">How to use an hp2.1 grant</a>
           </div>
         </article>
         <article className="panel">

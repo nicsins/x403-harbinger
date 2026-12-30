@@ -29,7 +29,6 @@ export default function DirectoryPage() {
             <p className="muted">{s.note}</p>
             <div className="row" style={{ marginTop: 12 }}>
               <span className="pill">{s.price}</span>
-              <span className="pill">{s.crawls24h} crawls / 24h</span>
             </div>
           </article>
         ))}
@@ -43,7 +42,6 @@ export default function DirectoryPage() {
             <div className="row" style={{ marginTop: 12 }}>
               <span className="pill">{w.priceUsdc} USDC · {w.billing}</span>
               <span className="pill">{w.logic.toUpperCase()} · {w.windowMs / 1000}s</span>
-              <span className="pill">{w.advantageMs}ms lead</span>
               {w.deliveries.map((d) => (
                 <span className="pill ok" key={d}>{d}</span>
               ))}

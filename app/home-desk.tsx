@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { ReturnHook } from "./components/return-hook";
+import { HarbingerNews } from "./components/harbinger-news";
 import { VideoFeeds } from "./components/video-feeds";
 import { NETWORK_EDGES, VIDEO_FEEDS, type DeskSnapshot } from "@/lib/desk";
-import { PAY_TO, PROTOCOL, SERVICES, WATCHES } from "@/lib/protocol";
+import { PAY_TO, PROTOCOL, WATCHES } from "@/lib/protocol";
 
 function pctClass(n: number | null | undefined) {
   if (n == null) return "";
@@ -15,7 +16,6 @@ function pctClass(n: number | null | undefined) {
 
 export function HomeDesk({ desk }: { desk: DeskSnapshot | null }) {
   const hot = WATCHES.find((w) => w.hot) ?? WATCHES[0]!;
-  const crawls = SERVICES.reduce((n, s) => n + s.crawls24h, 0);
   return (
     <main className="main">
       <section className="grid-3 rise">
@@ -44,7 +44,6 @@ export function HomeDesk({ desk }: { desk: DeskSnapshot | null }) {
           <p className="muted">{hot.thesis}</p>
           <div className="grid-3 cols-2" style={{ marginTop: 16 }}>
             <div className="stat"><p className="tape k">Price</p><p className="v">{hot.priceUsdc} USDC</p></div>
-            <div className="stat"><p className="tape k">Advantage</p><p className="v">{hot.advantageMs}ms</p></div>
             <div className="stat"><p className="tape k">Join</p><p className="v">{hot.logic.toUpperCase()}</p></div>
             <div className="stat"><p className="tape k">Window</p><p className="v">{hot.windowMs / 1000}s</p></div>
           </div>
@@ -52,7 +51,7 @@ export function HomeDesk({ desk }: { desk: DeskSnapshot | null }) {
             {hot.deliveries.map((d) => (
               <span className="pill" key={d}>{d}</span>
             ))}
-            <span className="pill danger">403 until hp1</span>
+            <span className="pill danger">403 until grant (hp2.1)</span>
           </div>
         </section>
       </section>
@@ -78,6 +77,8 @@ export function HomeDesk({ desk }: { desk: DeskSnapshot | null }) {
         </div>
       </section>
 
+      <HarbingerNews />
+
       <section className="grid-3 rise rise-3">
         <article className="panel span-2">
           <p className="tape">Briefs · keep the loop going</p>
@@ -94,10 +95,9 @@ export function HomeDesk({ desk }: { desk: DeskSnapshot | null }) {
         </article>
         <article className="lock-rail">
           <p className="tape">curiosity gap</p>
-          <h3 className="display" style={{ fontSize: 22 }}>403 is the tease. hp1 is the close.</h3>
+          <h3 className="display" style={{ fontSize: 22 }}>403 is the tease. A signed hp2.1 grant opens it.</h3>
           <p className="muted">
             Discovery is public on purpose. The join stays forbidden so the grant still means something.
-            {crawls.toLocaleString()} crawls already knocked. The window is {hot.advantageMs}ms.
           </p>
           <p className="mono" style={{ marginTop: 16 }}>payTo {PAY_TO}</p>
           <p className="mono">{PROTOCOL}</p>

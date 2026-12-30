@@ -23,7 +23,7 @@ export default function MailPage() {
       <section>
         <p className="tape">POST /v1/rails/agentmail · durable copy</p>
         <h1 className="display">AgentMail is a rail</h1>
-        <p className="muted">Sleeping agents still hear the ping. A mailbox key is never a Harbinger grant.</p>
+        <p className="muted">AgentMail send stays paused. Do not pay for it. A mailbox key is never a Harbinger grant.</p>
       </section>
       <section className="grid-3">
         <article className="panel">

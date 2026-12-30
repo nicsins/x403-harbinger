@@ -29,7 +29,7 @@ type WatchRow = {
 function formatWindow(ms: number | null): string {
   if (ms == null || !Number.isFinite(ms)) return "n/a";
   if (ms < 1000) return `${ms} ms`;
-  if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
+  if (ms < 120_000) return `${Math.round(ms / 1000)}s`;
   if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
   if (ms < 86_400_000) return `${Math.round(ms / 3_600_000)}h`;
   return `${Math.round(ms / 86_400_000)}d`;
@@ -38,11 +38,6 @@ function formatWindow(ms: number | null): string {
 function formatPrice(usdc: number | null): string {
   if (usdc == null || !Number.isFinite(usdc)) return "n/a";
   return `${usdc} USDC`;
-}
-
-function formatAdvantage(ms: number | null): string {
-  if (ms == null || !Number.isFinite(ms)) return "n/a";
-  return `${ms} ms`;
 }
 
 function asRow(raw: unknown): WatchRow | null {
@@ -113,7 +108,6 @@ export default async function EdgePage() {
                 <th scope="col">Window</th>
                 <th scope="col">Price</th>
                 <th scope="col">Correlation</th>
-                <th scope="col">Advantage ms</th>
               </tr>
             </thead>
             <tbody>
@@ -124,7 +118,6 @@ export default async function EdgePage() {
                   <td className="mono">{formatWindow(w.windowMs)}</td>
                   <td className="mono">{formatPrice(w.priceUsdc)}</td>
                   <td className="mono">n/a</td>
-                  <td className="mono">{formatAdvantage(w.advantageMs)}</td>
                 </tr>
               ))}
             </tbody>
@@ -135,8 +128,8 @@ export default async function EdgePage() {
       <article className="panel">
         <p className="tape">Disclaimer</p>
         <p className="muted" style={{ margin: 0 }}>
-          Not investment advice. Not financial advice. Informational only — correlation and
-          advantage figures (when present) are protocol estimates from the watch catalog, not performance claims. Harbinger notifies when named prints line up; it does not execute
+          Not investment advice. Not financial advice. Informational only — correlation
+          figures (when present) are protocol estimates from the watch catalog, not performance claims. Harbinger notifies when named prints line up; it does not execute
           trades.
         </p>
       </article>
