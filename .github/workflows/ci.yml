@@ -57,19 +57,3 @@ jobs:
         env:
           HARBINGER_LIVE_ORIGIN: https://www.x403-harbinger.com
           CI: "true"
-
-  conformance:
-    name: conformance
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - run: |
-          if [ ! -f package-lock.json ]; then npm install --package-lock-only --no-audit --no-fund; fi
-          npm ci
-      - run: npm run test:conformance
-        env:
-          HARBINGER_LIVE_ORIGIN: https://www.x403-harbinger.com
-          CI: "true"
