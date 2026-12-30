@@ -472,12 +472,6 @@ export async function isValidGrant(
 
   const minUsdc = opts?.minUsdc ?? MIN_GRANT_USDC;
 
-  try {
-    if (store && (await store.hasCrawlTx(txHash))) return true;
-  } catch {
-    return false;
-  }
-
   if (signed) {
     const route = opts?.route ? canonicalRoute(opts.route) : "";
     if (!route) return false;
@@ -492,11 +486,6 @@ export async function isValidGrant(
       store,
     });
     if (!verified.ok) return false;
-    try {
-      await store.markCrawlTx(txHash);
-    } catch {
-      return false;
-    }
     return true;
   }
 

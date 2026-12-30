@@ -95,5 +95,5 @@ test("crawl gate accepts verified hp2.1 after signature check and content nonce"
     await isValidGrant(grant, { store, route: CRAWL_ROUTE, watchId: WATCH, minUsdc: 0.02 }),
     true,
   );
-  assert.equal(await store.hasCrawlTx(TX), true);
+  assert.equal(await isValidGrant(grant, { store, route: CRAWL_ROUTE, watchId: WATCH, minUsdc: 0.02 }), false);
 });

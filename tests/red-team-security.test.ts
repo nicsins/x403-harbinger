@@ -5,11 +5,14 @@ import { POST as hooksPOST } from "../app/api/v1/hooks/route";
 import { POST as patrolPOST } from "../app/api/v1/patrol/route";
 import { POST as mailPOST } from "../app/api/v1/agentmail/route";
 import { POST as contextPOST } from "../app/api/v1/context/route";
+import { GET as watchesGET } from "../app/api/v1/watches/route";
 import { contextLiveStoreForTests, LIVE_CRUMB_CAP } from "../lib/context-live";
+import { H } from "../lib/protocol";
 import {
   allowDemoGrant,
   checkGrant,
   eoaSignatureFourWireEncodings,
+  hp21Message,
   isCanonicalEoaSignature,
   isValidGrant,
   parseHp2Grant,
@@ -28,6 +31,7 @@ import {
   mockRpc,
   receiptsForTestPayer,
   resetHp2Seq,
+  testGrantAccount,
   TEST_CLOCK_MS,
   withEnv,
   resetSharedStore,
@@ -143,6 +147,30 @@ describe("HIGH-2 crawl grant gate", () => {
     const zero = `hp2.1.${REAL_TX}.${ts}.${"0".repeat(130)}`;
     const ok = await isValidGrant(zero, { store, route: CRAWL_ROUTE, watchId: W10.id, minUsdc: 0.02 });
     assert.equal(ok, false);
+  });
+
+  test("after valid signed crawl, crawltx cache and bad headers are rejected (HIGH-2)", async () => {
+    const crawlStore = new MemoryGrantStore();
+    const ts = sec(now);
+    const sig = await testGrantAccount.signMessage({
+      message: hp21Message(REAL_TX, CRAWL_ROUTE, W10.id, ts),
+    });
+    const good = `hp2.1.${REAL_TX}.${ts}.${sig}`;
+    const crawlOpts = { store: crawlStore, route: CRAWL_ROUTE, watchId: W10.id, minUsdc: 0.02 };
+    assert.equal(await isValidGrant(good, crawlOpts), true);
+    assert.equal(await isValidGrant(good, crawlOpts), false, "exact header replay is single-use");
+    await crawlStore.markCrawlTx(REAL_TX);
+    const zero = `hp2.1.${REAL_TX}.${ts}.${"0".repeat(130)}`;
+    assert.equal(await isValidGrant(zero, crawlOpts), false);
+    assert.equal(await isValidGrant(`hp1.${REAL_TX}`, crawlOpts), false);
+    const zeroReq = new Request(`${BASE}${CRAWL_ROUTE}`, {
+      headers: { [H.crawl]: "1", [H.grant]: zero, [H.watch]: W10.id },
+    });
+    const hp1Req = new Request(`${BASE}${CRAWL_ROUTE}`, {
+      headers: { [H.crawl]: "1", [H.grant]: `hp1.${REAL_TX}`, [H.watch]: W10.id },
+    });
+    assert.equal((await watchesGET(zeroReq)).status, 403);
+    assert.equal((await watchesGET(hp1Req)).status, 403);
   });
 
   test("throwing store on crawl path returns false (fail closed)", async () => {

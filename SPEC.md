@@ -175,8 +175,8 @@ Demo token `hp1.demo` is disabled on production unless `ALLOW_DEMO_GRANT=1`. It 
 | Store | Keys | Semantics |
 |---|---|---|
 | Grant binding | `harbinger:grant:<txHash>` | JSON: `watchId`, `quota`, `used`, `expiresAt`, `paidAtomic`. Written on first redemption; **never deleted**. |
-| hp2 nonce | `harbinger:hp2nonce:<key>` | `SET NX` with TTL **600 s** for single-use headers; `<key>` is `content:` + SHA-256 of signed header content (see §5.4). |
-| Crawl tx seen | `harbinger:crawltx:<txHash>` | Cache only for **watch-less crawl** (`isValidGrant`); **MUST NOT** gate or alter `checkGrant` / paid redemption. |
+| hp2 nonce | `harbinger:hp2nonce:<key>` | `SET NX` with TTL **600 s** for single-use headers; `<key>` is `content:` + keccak256 of signed header content fields (`scheme`, `txHash`, `route`, `watch` for hp2.1, `ts`) — see §5.4. |
+| Crawl tx seen | `harbinger:crawltx:<txHash>` | **Optional** write-only telemetry after a verified crawl; **MUST NOT** short-circuit or gate `isValidGrant` / `checkGrant` (crawl auth is signature + content nonce every request). |
 | hp2 legacy metric | `harbinger:metrics:hp2_legacy_uses` | `INCR` on each legacy hp2 redemption (telemetry for retirement). |
 | Monitor | `harbinger:mon:*` | Pending monitors and hook outbox. |
 
