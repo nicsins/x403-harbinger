@@ -17,7 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
       - run: npm install --package-lock-only --no-audit --no-fund
       - run: npm ci
       - run: npm run vectors:verify
@@ -30,7 +29,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
       - run: npm install --package-lock-only --no-audit --no-fund
       - run: npm ci
       - run: npm run test:unit
@@ -45,7 +43,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
       - run: npm install --package-lock-only --no-audit --no-fund
       - run: npm ci
       - run: npm run test:conformance
