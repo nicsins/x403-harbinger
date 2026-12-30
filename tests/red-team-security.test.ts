@@ -4,7 +4,8 @@ import { GET as streamGET } from "../app/api/v1/stream/route";
 import { POST as hooksPOST } from "../app/api/v1/hooks/route";
 import { POST as patrolPOST } from "../app/api/v1/patrol/route";
 import { POST as mailPOST } from "../app/api/v1/agentmail/route";
-import { POST as contextPOST, liveCrumbCountForTests, LIVE_CRUMB_CAP } from "../app/api/v1/context/route";
+import { POST as contextPOST } from "../app/api/v1/context/route";
+import { contextLiveStoreForTests, LIVE_CRUMB_CAP } from "../lib/context-live";
 import {
   allowDemoGrant,
   checkGrant,
@@ -297,6 +298,6 @@ describe("LOW-2 misc hardening", () => {
         }),
       );
     }
-    assert.equal(liveCrumbCountForTests(), LIVE_CRUMB_CAP);
+    assert.equal(contextLiveStoreForTests().count(), LIVE_CRUMB_CAP);
   });
 });
