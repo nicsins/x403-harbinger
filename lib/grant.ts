@@ -6,8 +6,7 @@
  * - hp1 (deprecated): hp1.<txHash>. Bearer tx hash; replayable by anyone reading the chain.
  *   Accepted only until HP1_SUNSET (default DEFAULT_HP1_SUNSET).
  */
-import { createHash } from "node:crypto";
-import { createPublicClient, http, type Hex } from "viem";
+import { createPublicClient, http, keccak256, toBytes, type Hex } from "viem";
 import { base } from "viem/chains";
 import { LEGACY_PAY_TO, TREASURY_ADDRESS, legacyMaxBlock } from "./treasury";
 import { nowMs } from "./clock";
@@ -133,7 +132,7 @@ export function eoaSignatureMalleableVariants(canonical: `0x${string}`): `0x${st
 }
 
 /**
- * Replay-protection key for a signed grant header: hash of signed *content* only
+ * Replay-protection key for a signed grant header: keccak256 of signed *content* only
  * (scheme, tx, route, watch for hp2.1, ts) — never signature bytes.
  */
 export function signedGrantContentNonceKey(
@@ -148,7 +147,7 @@ export function signedGrantContentNonceKey(
     signed.scheme === "hp2.1"
       ? `hp2.1\x00${txL}\x00${r}\x00${watchId}\x00${signed.ts}`
       : `hp2\x00${txL}\x00${r}\x00${signed.ts}`;
-  return `content:${createHash("sha256").update(payload, "utf8").digest("hex")}`;
+  return `content:${keccak256(toBytes(payload))}`;
 }
 
 async function payerIsContract(address: string): Promise<boolean> {
