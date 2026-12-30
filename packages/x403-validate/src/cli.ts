@@ -41,7 +41,12 @@ async function main() {
 
   if (cmd === "client") {
     const dash = positionals.indexOf("--");
-    const child = dash >= 0 ? positionals.slice(dash + 1) : [];
+    let child = dash >= 0 ? positionals.slice(dash + 1) : [];
+    if (!child.length) {
+      const sep = process.argv.indexOf("--");
+      if (sep >= 0) child = process.argv.slice(sep + 1);
+      else if (positionals.length > 1) child = positionals.slice(1);
+    }
     if (!child.length) {
       console.error("client mode requires: x403-validate client -- <cmd...>");
       process.exit(1);
