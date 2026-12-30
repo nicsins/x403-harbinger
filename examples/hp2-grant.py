@@ -3,8 +3,11 @@
 Self-contained hp2.1 grant example (mirrors docs/IMPLEMENTER-GUIDE.md §5 Python).
 Default: production hp2.1. Legacy hp2: --legacy-hp2 or LEGACY_HP2=1.
 
+Private key: set HP2_GRANT_PRIVATE_KEY (not a CLI flag — avoids ps/history leaks).
+
   pip install 'eth-account==0.14.0'
   python3 examples/hp2-grant.py --vector stream-watch-btc10
+  export HP2_GRANT_PRIVATE_KEY=0x...
   python3 examples/hp2-grant.py --legacy-hp2 --vector stream-basic
 """
 from __future__ import annotations
@@ -71,7 +74,6 @@ def main() -> int:
     parser.add_argument("--route", default="/v1/stream")
     parser.add_argument("--watch", default="w_btc_10_1h")
     parser.add_argument("--ts", type=int)
-    parser.add_argument("--private-key")
     parser.add_argument(
         "--legacy-hp2",
         action="store_true",
@@ -85,7 +87,7 @@ def main() -> int:
     route = args.route
     watch_id = args.watch
     ts = args.ts
-    key = args.private_key
+    key = None
 
     if args.vector:
         vector = find_vector(args.vector, legacy)
@@ -94,8 +96,17 @@ def main() -> int:
         ts = int(vector["ts"])
         if vector.get("watchId"):
             watch_id = vector["watchId"]
-        if not key:
-            key = json.loads((ROOT / "test-vectors/keys.json").read_text(encoding="utf-8"))["privateKey"]
+        key = json.loads((ROOT / "test-vectors/keys.json").read_text(encoding="utf-8"))["privateKey"]
+    else:
+        key = os.environ.get("HP2_GRANT_PRIVATE_KEY") or os.environ.get("GRANT_PRIVATE_KEY")
+        if not key or not str(key).strip():
+            print(
+                "Set HP2_GRANT_PRIVATE_KEY (or GRANT_PRIVATE_KEY) in the environment.",
+                file=sys.stderr,
+            )
+            parser.print_help()
+            return 2
+        key = str(key).strip()
 
     if not tx or ts is None or not key:
         parser.print_help()

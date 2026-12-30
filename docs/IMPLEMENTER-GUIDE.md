@@ -263,11 +263,12 @@ Each successful `POST /v1/patrol` **consumes one** prepaid unit (same binding as
 
 ## Reference client
 
-`examples/harbinger-client.mjs` — dry-run by default (discovery + 403 only). With `--live-pay` it **redeems** a grant for a **tx you already paid** (`--tx-hash` + `--private-key`); it does not send USDC or poll. See §7 for polling.
+`examples/harbinger-client.mjs` — dry-run by default (discovery + 403 only). With `--live-pay` it **redeems** a grant for a **tx you already paid** (`HARBINGER_TX_HASH` + `HP2_GRANT_PRIVATE_KEY` in the environment); it does not send USDC or poll. See §7 for polling. Do not pass keys on the CLI (they show up in `ps` and shell history).
 
 ```bash
 node examples/harbinger-client.mjs
-node examples/harbinger-client.mjs --live-pay --private-key 0x... --tx-hash 0x...
+export HP2_GRANT_PRIVATE_KEY=0x... HARBINGER_TX_HASH=0x...
+node examples/harbinger-client.mjs --live-pay
 ```
 
 **Examples harness (CI + local):**

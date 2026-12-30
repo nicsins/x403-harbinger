@@ -27,7 +27,8 @@ SpaceX, xAI, and X are private — last-reported marks, not live quotes.
 
 - Patrol: POST /v1/patrol
 - Demo grant hp1.demo is not advertised; production rejects it. Preview/dev may accept it only when ALLOW_DEMO_GRANT=1.
-- Production grant form (X403-HP-2): hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>; EIP-191 signature by the USDC payer (Transfer from address, EOA or ERC-1271/6492 smart wallet) over "X403-HP-2 grant\\ntx: <txHash>\\nroute: <path>\\nts: <unixSeconds>"; 5 min window; single use per signed header
+- Preferred grant form (X403-HP-2.1): hp2.1.<BaseTxHash>.<unixSeconds>.<eip191Signature>; EIP-191 by the USDC payer over "X403-HP-2.1 grant\\ntx: <txHash>\\nroute: <path>\\nwatch: <X-Harbinger-Watch>\\nts: <unixSeconds>"; signatures MUST be canonical (EIP-2 low-s, v 27|28); single use per header (replay nonce keyed on signed content: scheme, tx, route, watch, ts — never signature bytes)
+- Legacy grant form (transition): hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature> without watch in the message; same canonical signature rules; prefer hp2.1 for new clients
 - Deprecated: hp1.<BaseTxHash> (replayable), accepted only until HP1_SUNSET (default 2026-11-04)
 
 ## Network

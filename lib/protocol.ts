@@ -14,18 +14,19 @@ import {
   GRANT_POLICY,
   grantAdvert,
   type GrantOpts,
+  type IsValidGrantOpts,
   type GrantCheck,
   type CheckGrantOpts,
 } from "@/lib/grant";
 
 export async function isValidGrant(
   raw: string | null | undefined,
-  opts?: GrantOpts,
+  opts?: IsValidGrantOpts,
 ): Promise<boolean> {
   return _isValidGrant(raw, opts);
 }
 export { parseTxGrant, allowDemoGrant, verifyBaseUsdcGrant, MIN_GRANT_USDC, USDC_BASE, GRANT_POLICY, grantAdvert };
-export type { GrantOpts, GrantCheck };
+export type { GrantOpts, IsValidGrantOpts, GrantCheck };
 
 export const PROTOCOL = "x403-HARBINGER/1.0";
 export const DESIGNATION = "x403-HARBINGER";
