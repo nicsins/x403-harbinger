@@ -37,7 +37,7 @@ export function createMockPaymentVerifier(
     async payers(tx, payTo, min) {
       const p = payments.get(tx.toLowerCase());
       if (!p || !matchesPayTo(p, payTo)) return [];
-      if (p.amountAtomic < min) return [];
+      if (min > BigInt(0) && p.amountAtomic < min) return [];
       return [p.payer.toLowerCase()];
     },
   };

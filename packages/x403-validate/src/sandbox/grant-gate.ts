@@ -111,19 +111,24 @@ export async function checkGrantSandbox(
     const msgTx = defects.allowUppercaseTxInMessage ? hp2.txHash : tx;
     const message = hp2Message(msgTx, signRoute, hp2.ts);
     const minAtomic = usdcAtomic(watch.priceUsdc);
-    const payers = await payer.payers(tx, payTo, minAtomic);
+    let payers = await payer.payers(tx, payTo, minAtomic);
     if (!payers.length) {
       const partial = await payer.usdcPaid(tx, payTo, BigInt(0));
       if (partial !== null && partial > BigInt(0) && partial < minAtomic) {
-        return { ok: false, status: 403, reason: "insufficient-payment", txHash: tx };
+        if (!defects.acceptInsufficientPayment) {
+          return { ok: false, status: 403, reason: "insufficient-payment", txHash: tx };
+        }
+        payers = await payer.payers(tx, payTo, BigInt(0));
       }
-      const paid = await payer.usdcPaid(tx, payTo, minAtomic);
-      return {
-        ok: false,
-        status: 403,
-        reason: paid === null || paid <= BigInt(0) ? "grant-required" : "insufficient-payment",
-        txHash: tx,
-      };
+      if (!payers.length) {
+        const paid = await payer.usdcPaid(tx, payTo, minAtomic);
+        return {
+          ok: false,
+          status: 403,
+          reason: paid === null || paid <= BigInt(0) ? "grant-required" : "insufficient-payment",
+          txHash: tx,
+        };
+      }
     }
     if (defects.rejectAllSignatures) {
       return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };

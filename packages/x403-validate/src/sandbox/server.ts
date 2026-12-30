@@ -225,7 +225,21 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
           return json({ forbidden: "grant-exhausted" }, 403, { [HEADERS.forbidden]: "grant-exhausted" });
         }
         if (!defects.noRenewSpawn) {
-          activeMonitorId = null;
+          const priorId = activeMonitorId;
+          const id = `mon_${randomBytes(4).toString("hex")}`;
+          const nextMon = {
+            watchId: watch!.id,
+            txHash: g.txHash,
+            deadlineAt: clock.now() + watch!.windowMs,
+            fired: false,
+            noMove: false,
+          };
+          monitors.set(id, nextMon);
+          const openBody = { status: "pending" as const, monitorId: id, pollAfter: 1, renewedFrom: priorId };
+          if (wantsSse(req) && !defects.sseUses202) {
+            return sseOnce(openBody, 200, { [HEADERS.monitor]: id });
+          }
+          return json(openBody, 202, { [HEADERS.monitor]: id });
         }
       }
 
