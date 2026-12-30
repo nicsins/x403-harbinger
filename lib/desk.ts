@@ -79,7 +79,7 @@ export const VIDEO_FEEDS = [
     id: "bloomberg",
     title: "Bloomberg Television",
     channel: "UCIALMKvObZNtJ6AmdCLP7Lg",
-    note: "Markets, 24h. Live when the channel is on.",
+    note: "Bloomberg Television (live)",
   },
 ];
 
