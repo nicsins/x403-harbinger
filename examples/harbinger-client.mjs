@@ -6,7 +6,9 @@
  *
  * Usage:
  *   node examples/harbinger-client.mjs --origin https://www.x403-harbinger.com --watch w_btc_10_1h
- *   node examples/harbinger-client.mjs --live-pay --private-key 0x... --tx-hash 0x...
+ *   export HP2_GRANT_PRIVATE_KEY=0x... HARBINGER_TX_HASH=0x...
+ *   node examples/harbinger-client.mjs --live-pay
+ *   node examples/harbinger-client.mjs --legacy-hp2   # legacy wire format only
  */
 import { parseArgs } from "node:util";
 
@@ -15,8 +17,7 @@ const { values: args } = parseArgs({
     origin: { type: "string", default: "https://www.x403-harbinger.com" },
     watch: { type: "string", default: "w_btc_10_1h" },
     "live-pay": { type: "boolean", default: false },
-    "private-key": { type: "string" },
-    "tx-hash": { type: "string" },
+    "legacy-hp2": { type: "boolean", default: false },
   },
 });
 
@@ -41,6 +42,12 @@ function hp21Message(txHash, route, watchId, ts) {
   return `X403-HP-2.1 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nwatch: ${watchId}\nts: ${ts}`;
 }
 
+function hp2Message(txHash, route, ts) {
+  return `X403-HP-2 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nts: ${ts}`;
+}
+
+const legacyHp2 = () => Boolean(args["legacy-hp2"]) || process.env.LEGACY_HP2 === "1";
+
 async function main() {
   const disc = await discover();
   console.log("discovery payTo", disc.payTo, "usdc", disc.grant?.usdc);
@@ -54,24 +61,34 @@ async function main() {
 
   if (!args["live-pay"]) {
     const ts = Math.floor(Date.now() / 1000);
-    const fakeTx = args["tx-hash"] ?? "0x" + "22".repeat(32);
+    const fakeTx = process.env.HARBINGER_TX_HASH ?? "0x" + "22".repeat(32);
     console.log("\n[dry-run] Would pay USDC to", disc.payTo, "for", ch.body?.price);
-    console.log("[dry-run] sign message:\n" + hp21Message(fakeTx, "/v1/stream", WATCH, ts));
+    const msg = legacyHp2()
+      ? hp2Message(fakeTx, "/v1/stream", ts)
+      : hp21Message(fakeTx, "/v1/stream", WATCH, ts);
+    console.log(`[dry-run] sign message (${legacyHp2() ? "legacy hp2" : "hp2.1"}):\n` + msg);
     console.log("[dry-run] Then GET /v1/stream with X-Harbinger-Grant and poll with fresh signatures.");
-    console.log("\nPass --live-pay with --private-key and --tx-hash after you send USDC yourself (not run in QA).");
+    console.log("\nPass --live-pay with HP2_GRANT_PRIVATE_KEY and HARBINGER_TX_HASH after you send USDC yourself (not run in QA).");
     return;
   }
 
-  if (!args["private-key"] || !args["tx-hash"]) {
-    console.error("--live-pay requires --private-key and --tx-hash (send USDC yourself first)");
+  const privateKey = process.env.HP2_GRANT_PRIVATE_KEY || process.env.GRANT_PRIVATE_KEY;
+  const txHash = process.env.HARBINGER_TX_HASH;
+  if (!privateKey?.trim() || !txHash?.trim()) {
+    console.error("--live-pay requires HP2_GRANT_PRIVATE_KEY and HARBINGER_TX_HASH (send USDC yourself first)");
     process.exit(1);
   }
   const { privateKeyToAccount } = await import("viem/accounts");
-  const account = privateKeyToAccount(args["private-key"]);
+  const account = privateKeyToAccount(privateKey.trim());
   const ts = Math.floor(Date.now() / 1000);
-  const message = hp21Message(args["tx-hash"], "/v1/stream", WATCH, ts);
+  const legacy = legacyHp2();
+  const message = legacy
+    ? hp2Message(txHash.trim(), "/v1/stream", ts)
+    : hp21Message(txHash.trim(), "/v1/stream", WATCH, ts);
   const signature = await account.signMessage({ message });
-  const grant = `hp2.1.${args["tx-hash"]}.${ts}.${signature}`;
+  const grant = legacy
+    ? `hp2.${txHash.trim()}.${ts}.${signature}`
+    : `hp2.1.${txHash.trim()}.${ts}.${signature}`;
   const r = await fetch(`${ORIGIN}/v1/stream`, {
     headers: {
       accept: "application/json",

@@ -1,4 +1,9 @@
 import { H, MEDIA, PROTOCOL, corsHeaders } from "@/lib/protocol";
+import {
+  appendContextCrumb,
+  getLiveCrumbs,
+  type ContextCrumb,
+} from "@/lib/context-live";
 
 export const dynamic = "force-dynamic";
 
@@ -19,21 +24,12 @@ const SEED = [
   },
 ];
 
-type Crumb = {
-  id: string;
-  origin: string;
-  kind: string;
-  title: string;
-  body: string;
-  url: string | null;
-  createdAt: string;
-};
-
-const live: Crumb[] = [];
-
 function snapshot(q: string) {
   const needle = q.trim().toLowerCase();
-  const crumbs = [...live, ...SEED.map((c, i) => ({ ...c, id: `crumb.seed.${i}`, createdAt: "2026-09-23T14:16:00.000Z" }))];
+  const crumbs = [
+    ...getLiveCrumbs(),
+    ...SEED.map((c, i) => ({ ...c, id: `crumb.seed.${i}`, createdAt: "2026-09-23T14:16:00.000Z" })),
+  ];
   const hits =
     needle.length < 2
       ? crumbs
@@ -51,7 +47,7 @@ function snapshot(q: string) {
   };
 }
 
-function parseCrumb(input: unknown): Omit<Crumb, "id" | "createdAt"> {
+function parseCrumb(input: unknown): Omit<ContextCrumb, "id" | "createdAt"> {
   const obj = typeof input === "object" && input ? (input as Record<string, unknown>) : {};
   const from = String(obj.from ?? "").trim().toLowerCase();
   const kind = String(obj.kind ?? "note");
@@ -102,12 +98,12 @@ export async function POST(request: Request) {
   }
   try {
     const parsed = parseCrumb(body);
-    const row: Crumb = {
+    const row: ContextCrumb = {
       ...parsed,
       id: `crumb.${Date.now().toString(36)}`,
       createdAt: new Date().toISOString(),
     };
-    live.unshift(row);
+    appendContextCrumb(row);
     return new Response(JSON.stringify({ protocol: PROTOCOL, ok: true, durable: false, row }, null, 2), {
       headers: { "content-type": MEDIA, [H.version]: PROTOCOL, ...corsHeaders() },
     });

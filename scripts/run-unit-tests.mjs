@@ -26,7 +26,7 @@ if (isCi) {
   delete env.CONFORMANCE_ALLOW_OFFLINE;
 }
 
-const args = ["--import", "tsx", "--test", "--test-reporter", "spec", ...files];
+const args = ["--import", "tsx", "--test", "--test-concurrency=1", "--test-reporter", "spec", ...files];
 const r = spawnSync(process.execPath, args, { env, encoding: "utf8" });
 const out = (r.stdout ?? "") + (r.stderr ?? "");
 process.stdout.write(r.stdout ?? "");

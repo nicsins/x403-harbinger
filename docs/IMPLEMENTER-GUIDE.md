@@ -8,8 +8,8 @@ Runnable examples (quoted below):
 
 | Language | File |
 |---|---|
-| TypeScript / Node (viem) | `examples/hp2-grant.mjs` |
-| Python (eth-account 0.14) | `examples/hp2-grant.py` |
+| TypeScript / Node (viem, **hp2.1** default) | `examples/hp2-grant.mjs` |
+| Python (eth-account 0.14, **hp2.1** default) | `examples/hp2-grant.py` |
 | Webhook HMAC | `examples/webhook-hmac.mjs` |
 | Handshake client | `examples/harbinger-client.mjs` |
 
@@ -109,9 +109,11 @@ ts: <unixSeconds>
 Fixed test vectors are in `test-vectors/signatures.json` (`hp2.1` and legacy `hp2` schemes). Offline check:
 
 ```bash
-node examples/hp2-grant.mjs --vector stream-basic
 node examples/hp2-grant.mjs --vector stream-watch-btc10
-python3 examples/hp2-grant.py --vector stream-basic   # pip install 'eth-account==0.14.0'
+python3 examples/hp2-grant.py --vector stream-watch-btc10   # pip install 'eth-account==0.14.0'
+# Legacy hp2 (transition only):
+node examples/hp2-grant.mjs --legacy-hp2 --vector stream-basic
+LEGACY_HP2=1 python3 examples/hp2-grant.py --legacy-hp2 --vector stream-basic
 ```
 
 Grant header:
@@ -261,11 +263,12 @@ Each successful `POST /v1/patrol` **consumes one** prepaid unit (same binding as
 
 ## Reference client
 
-`examples/harbinger-client.mjs` — dry-run by default (discovery + 403 only). With `--live-pay` it **redeems** a grant for a **tx you already paid** (`--tx-hash` + `--private-key`); it does not send USDC or poll. See §7 for polling.
+`examples/harbinger-client.mjs` — dry-run by default (discovery + 403 only). With `--live-pay` it **redeems** a grant for a **tx you already paid** (`HARBINGER_TX_HASH` + `HP2_GRANT_PRIVATE_KEY` in the environment); it does not send USDC or poll. See §7 for polling. Do not pass keys on the CLI (they show up in `ps` and shell history).
 
 ```bash
 node examples/harbinger-client.mjs
-node examples/harbinger-client.mjs --live-pay --private-key 0x... --tx-hash 0x...
+export HP2_GRANT_PRIVATE_KEY=0x... HARBINGER_TX_HASH=0x...
+node examples/harbinger-client.mjs --live-pay
 ```
 
 **Examples harness (CI + local):**

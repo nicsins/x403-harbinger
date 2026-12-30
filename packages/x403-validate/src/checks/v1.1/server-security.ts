@@ -43,7 +43,6 @@ export const serverSecurityChecks: RegisteredCheck[] = [
     level: "MUST",
     specVersions: ["1.1"],
     covers: ["spec-5-4-signature-canonical"],
-    deferFailUntilService: true,
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {
@@ -76,6 +75,20 @@ export const serverSecurityChecks: RegisteredCheck[] = [
         [HEADERS.watch]: "w_btc_10_1h",
         [HEADERS.grant]: grant,
       };
+      const r1 = await politeFetch(ctx, "/v1/stream", { headers: baseHdrs });
+      const r1Forbidden = r1.headers.get(HEADERS.forbidden) ?? "";
+      if (r1.status !== 202 && r1.status !== 200) {
+        return {
+          id: "server.grant.malleable-sig-once",
+          specSection: "§5.4",
+          level: "MUST",
+          status: "skip",
+          run: "live",
+          evidence: {
+            summary: `unpaid live: nonce replay needs on-chain payment (use sandbox.grant.malleable-sig-once); first ${r1.status} ${r1Forbidden}`,
+          },
+        };
+      }
       const r2 = await politeFetch(ctx, "/v1/stream", {
         headers: { ...baseHdrs, [HEADERS.grant]: malleated },
       });
@@ -97,7 +110,6 @@ export const serverSecurityChecks: RegisteredCheck[] = [
     level: "MUST",
     specVersions: ["1.1"],
     covers: ["spec-7-crawl-grant-gate"],
-    deferFailUntilService: true,
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {
@@ -135,7 +147,6 @@ export const serverSecurityChecks: RegisteredCheck[] = [
     level: "MUST",
     specVersions: ["1.1"],
     covers: ["spec-7-cache-no-store"],
-    deferFailUntilService: true,
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {

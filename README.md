@@ -59,7 +59,7 @@ The public desk (`/desk`, `GET /v1/tape`) publishes last prints for hot coins, G
 GET /v1/tape
 GET /v1/agency
 POST /v1/patrol
-X-Harbinger-Grant: hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>
+X-Harbinger-Grant: hp2.1.<BaseTxHash>.<unixSeconds>.<eip191Signature>  (legacy hp2 still accepted; see SPEC)
 ```
 
 News, elections, advertising, and sentiment are reserved lanes. Correlation scores are estimates, not investment advice.
@@ -121,4 +121,15 @@ nicsins, "Harbinger: Agent Grant and Notification Protocol", X403-HP-1, x403-HAR
 
 ## License
 
-MIT
+This repository uses a split license. See [NOTICE](./NOTICE), [LICENSE](./LICENSE),
+and [LICENSE-SERVICE](./LICENSE-SERVICE). **Trademarks:** [TRADEMARKS.md](./TRADEMARKS.md).
+
+| Paths | License |
+| --- | --- |
+| `SPEC.md`, `spec/`, `docs/`, `examples/`, `test-vectors/`, `QA-CHECKLIST.md` | [MIT](./LICENSE) |
+| `app/`, `lib/`, `scripts/`, `tests/`, `public/`, root deploy config, `packages/x403-validate/` | [LICENSE-SERVICE](./LICENSE-SERVICE) (all rights reserved) |
+| Any path not listed in [LICENSE](./LICENSE) | Defaults to [LICENSE-SERVICE](./LICENSE-SERVICE) |
+
+**Harbinger** and **x403** are names of the co-owners (nicsins, kwizzlesurp and
+Grokzilla). You may describe compatibility with x403; do not imply endorsement or
+affiliation without written consent (see [TRADEMARKS.md](./TRADEMARKS.md)).

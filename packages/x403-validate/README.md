@@ -2,7 +2,7 @@
 
 Conformance test engine for **Harbinger** (`x403-HARBINGER/1.0`). Independent of the production server implementation in `lib/`; CI cross-checks grant math against `lib/grant.ts` and `test-vectors/`.
 
-**License:** UNLICENSED — see [LICENSE](./LICENSE). Owners: nicsins, kwizzlesurp, Grokzilla.
+**License:** [LICENSE-SERVICE](../../LICENSE-SERVICE) (hosted/service-side conformance engine; all rights reserved). Co-owners: nicsins, kwizzlesurp, Grokzilla. See [LICENSE](./LICENSE) for the path pointer.
 
 ## Install (monorepo)
 

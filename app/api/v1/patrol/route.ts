@@ -46,6 +46,7 @@ export async function POST(request: Request) {
         [H.version]: PROTOCOL,
         [H.receipt]: `patrol.${Date.now()}`,
         ...corsHeaders(),
+        "cache-control": "no-store",
       },
     },
   );

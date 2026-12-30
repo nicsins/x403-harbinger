@@ -1,12 +1,17 @@
 /**
- * Doc examples must match lib/grant hp2Message() and test-vectors/signatures.json byte-for-byte.
+ * Standalone examples must match lib/grant messages and test-vectors/signatures.json byte-for-byte.
  */
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { hp2Message, parseHp2Grant, canonicalRoute } from "../lib/grant";
-import { buildHp2MessageUtf8, buildHp2GrantHeader } from "../examples/hp2-grant.mjs";
+import { hp2Message, hp21Message, parseHp2Grant, parseHp21Grant, canonicalRoute } from "../lib/grant";
+import {
+  buildHp2MessageUtf8,
+  buildHp2GrantHeader,
+  buildHp21MessageUtf8,
+  buildHp21GrantHeader,
+} from "../examples/hp2-grant.mjs";
 import { signWebhookBody } from "../examples/webhook-hmac.mjs";
 import { signBody } from "../lib/hook-delivery";
 
@@ -21,11 +26,32 @@ const hp2Vectors = vectors.schemes.hp2.vectors as {
   inputRoute?: string;
   inputTxHash?: string;
 }[];
+const hp21Vectors = vectors.schemes["hp2.1"].vectors as {
+  id: string;
+  txHash: string;
+  route: string;
+  watchId: string;
+  ts: number;
+  messageUtf8: string;
+  signature: string;
+}[];
 const keys = JSON.parse(readFileSync(join(__dirname, "../test-vectors/keys.json"), "utf8"));
 
 describe("examples vs lib/grant and vectors", () => {
+  for (const v of hp21Vectors) {
+    test(`hp2.1 vector ${v.id}: message and TypeScript grant`, async () => {
+      const fromLib = hp21Message(v.txHash, v.route, v.watchId, v.ts);
+      const fromExample = buildHp21MessageUtf8(v.txHash, v.route, v.watchId, v.ts);
+      assert.equal(v.messageUtf8, fromLib);
+      assert.equal(fromExample, fromLib);
+      const grant = await buildHp21GrantHeader(v.txHash, v.route, v.watchId, v.ts, keys.privateKey);
+      assert.equal(grant.split(".").pop(), v.signature);
+      assert.ok(parseHp21Grant(grant));
+    });
+  }
+
   for (const v of hp2Vectors) {
-    test(`vector ${v.id}: message and TypeScript grant`, async () => {
+    test(`legacy hp2 vector ${v.id}: message and TypeScript grant`, async () => {
       const fromLib = hp2Message(v.txHash, v.route, v.ts);
       const fromExample = buildHp2MessageUtf8(v.txHash, v.route, v.ts);
       assert.equal(v.messageUtf8, fromLib);

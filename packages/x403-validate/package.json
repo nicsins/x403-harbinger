@@ -2,7 +2,7 @@
   "name": "@x403/harbinger-validate",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN ../../LICENSE-SERVICE",
   "description": "Conformance test engine for x403 Harbinger (preview)",
   "type": "module",
   "bin": {

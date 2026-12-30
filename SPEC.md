@@ -136,13 +136,15 @@ There is **no** extra NUL or newline beyond what appears inside `M`. Test vector
 
 The signer **MUST** be a **payer** from §2: an address whose USDC transfers to `payTo` in `txHash` sum to at least the watch `priceUsdc`. The server verifies **EOA**, **ERC-1271**, and **ERC-6492** signatures via the chain RPC.
 
+EOA signatures on the wire **MUST** be **canonical**: recovery id `v ∈ {27, 28}` and **EIP-2 low-`s`** (`s ≤ n/2` for secp256k1). Servers **MUST** reject non-canonical encodings (including high-`s` and `v ∈ {0, 1}`) before verification (`grant-bad-signature`).
+
 ### 5.4 hp2 / hp2.1 request gates
 
 For each **new** hp2 or hp2.1 header the server:
 
 1. **MUST** reject timestamps outside ±300 s (`grant-stale`).
 2. **MUST** verify the signature over `route` (`grant-bad-signature`).
-3. **MUST** accept each distinct `txHash:signature` pair only once (`grant-replayed`; nonce TTL **600 s**, twice the skew window).
+3. **MUST** accept each signed header only once (`grant-replayed`; nonce TTL **600 s**, twice the skew window). Replay protection **MUST** key on the **signed content** (`scheme`, `txHash`, `route`, `watch` for hp2.1, `ts`) — never on signature bytes (even canonicalized). Servers **MUST** claim the content nonce only after a successful signature check; failed signatures **MUST NOT** consume the nonce.
 4. **MUST** require `route` on watch-bound checks (`grant-route-required`).
 
 **Polling:** While credit remains, **each poll** (and each open that presents hp2) **MUST** use a **fresh** `unixSeconds` and a **new** signature over the **same** `txHash` and **same** `route`. Reusing a prior signed header returns `grant-replayed`.
@@ -173,8 +175,8 @@ Demo token `hp1.demo` is disabled on production unless `ALLOW_DEMO_GRANT=1`. It 
 | Store | Keys | Semantics |
 |---|---|---|
 | Grant binding | `harbinger:grant:<txHash>` | JSON: `watchId`, `quota`, `used`, `expiresAt`, `paidAtomic`. Written on first redemption; **never deleted**. |
-| hp2 nonce | `harbinger:hp2nonce:<tx>:<sig>` | `SET NX` with TTL **600 s** for single-use headers. |
-| Crawl tx seen | `harbinger:crawltx:<txHash>` | `SET` after successful watch-less crawl verification (shared across instances). |
+| hp2 nonce | `harbinger:hp2nonce:<key>` | `SET NX` with TTL **600 s** for single-use headers; `<key>` is `content:` + keccak256 of signed header content fields (`scheme`, `txHash`, `route`, `watch` for hp2.1, `ts`) — see §5.4. |
+| Crawl tx seen | `harbinger:crawltx:<txHash>` | **Optional** write-only telemetry after a verified crawl; **MUST NOT** short-circuit or gate `isValidGrant` / `checkGrant` (crawl auth is signature + content nonce every request). |
 | hp2 legacy metric | `harbinger:metrics:hp2_legacy_uses` | `INCR` on each legacy hp2 redemption (telemetry for retirement). |
 | Monitor | `harbinger:mon:*` | Pending monitors and hook outbox. |
 
