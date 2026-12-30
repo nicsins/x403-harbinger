@@ -28,7 +28,7 @@
     "validate:examples": "node --import tsx scripts/run-examples.ts",
     "validate:reports": "node --import tsx scripts/write-reports.ts",
     "validate:cross-check": "node --import tsx --test tests/cross-check-grant.test.ts",
-    "coverage:generate": "node --import tsx scripts/generate-coverage.mjs",
+    "coverage:generate": "node scripts/generate-coverage-lite.mjs",
     "validate:all": "npm run coverage:generate && npm run test && npm run validate:cross-check && npm run validate:reports && npm run validate:examples"
   },
   "devDependencies": {

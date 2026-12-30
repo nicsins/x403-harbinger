@@ -6,13 +6,37 @@
 import { createHmac } from "node:crypto";
 import { createRequire } from "node:module";
 import { join, dirname } from "node:path";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hp2Message } from "./hp2.js";
 
+function resolveTestVectorsDir(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    join(here, "../../../..", "test-vectors"),
+    join(here, "../../../../test-vectors"),
+    join(process.cwd(), "test-vectors"),
+    join(process.cwd(), "../../test-vectors"),
+  ];
+  for (const dir of candidates) {
+    if (!existsSync(join(dir, "keccak.mjs"))) continue;
+    if (existsSync(join(dir, "vendor/secp256k1.js")) || existsSync(join(dir, "vendor/secp256k1.mjs"))) return dir;
+  }
+  throw new Error("test-vectors (keccak.mjs, vendor/secp256k1) not found from validate grant/crypto");
+}
+
+function resolveSecpPath(vectorsDir: string): string {
+  const js = join(vectorsDir, "vendor/secp256k1.js");
+  if (existsSync(js)) return js;
+  const mjs = join(vectorsDir, "vendor/secp256k1.mjs");
+  if (existsSync(mjs)) return mjs;
+  throw new Error("vendor/secp256k1.{js,mjs} missing under test-vectors");
+}
+
 const require = createRequire(import.meta.url);
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
-const keccakPath = join(repoRoot, "test-vectors/keccak.mjs");
-const secpPath = join(repoRoot, "test-vectors/vendor/secp256k1.js");
+const vectorsDir = resolveTestVectorsDir();
+const keccakPath = join(vectorsDir, "keccak.mjs");
+const secpPath = resolveSecpPath(vectorsDir);
 
 type KeccakModule = {
   hashPersonalMessage: (message: string) => Uint8Array;
