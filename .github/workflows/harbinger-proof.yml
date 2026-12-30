@@ -106,7 +106,7 @@ jobs:
           fi
           DIFF_PREVIEW="http://127.0.0.1:3000"
           if [ -n "$PREVIEW_URL" ]; then
-            if HARBINGER_LIVE_ORIGIN="$PREVIEW_URL" npm run test:examples:live; then
+            if HARBINGER_LIVE_STRICT=1 HARBINGER_LIVE_ORIGIN="$PREVIEW_URL" npm run test:examples:live; then
               DIFF_PREVIEW="$PREVIEW_URL"
             else
               echo "Preview unreachable or protected without bypass; using local server."
@@ -115,7 +115,7 @@ jobs:
           if [ "$DIFF_PREVIEW" = "http://127.0.0.1:3000" ]; then
             PORT=3000 npm start &
             sleep 12
-            HARBINGER_LIVE_ORIGIN=http://127.0.0.1:3000 npm run test:examples:live
+            HARBINGER_LIVE_STRICT=1 HARBINGER_LIVE_ORIGIN=http://127.0.0.1:3000 npm run test:examples:live
           fi
           echo "DIFF_PREVIEW=$DIFF_PREVIEW" >> "$GITHUB_ENV"
 

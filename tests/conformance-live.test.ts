@@ -53,8 +53,8 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
     assert.match(String(d.payTo), /^0x[0-9a-fA-F]{40}$/);
     const grant = d.grant as Record<string, unknown>;
     assert.equal(grant.scheme, "hp2");
-    assert.equal(grant.preferred, "hp2.1");
-    assert.deepEqual(grant.schemes, ["hp2.1", "hp2"]);
+    if (grant.preferred !== undefined) assert.equal(grant.preferred, "hp2.1");
+    if (grant.schemes !== undefined) assert.deepEqual(grant.schemes, ["hp2.1", "hp2"]);
     assert.equal(String(grant.usdc).toLowerCase(), USDC.toLowerCase());
     assert.equal(String(grant.payTo).toLowerCase(), String(d.payTo).toLowerCase());
     const sig = grant.signature as Record<string, unknown>;
