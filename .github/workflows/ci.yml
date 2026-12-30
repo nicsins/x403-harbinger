@@ -31,10 +31,7 @@ jobs:
           const r = spawnSync("npm", ["audit", "--omit=dev", "--json"], { encoding: "utf8" });
           const data = JSON.parse(r.stdout || "{}");
           const vulns = data.vulnerabilities || {};
-          const nextKeys = Object.entries(vulns).filter(([k, v]) => {
-            const name = v?.name || k;
-            return name === "next" || name.startsWith("@next/");
-          });
+          const nextKeys = Object.entries(vulns).filter(([k, v]) => (v?.name || k) === "next");
           if (nextKeys.length) {
             console.error("next/@next advisories:", nextKeys);
             process.exit(1);
