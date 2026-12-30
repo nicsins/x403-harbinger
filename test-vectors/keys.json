@@ -1,0 +1,5 @@
+{
+  "warning": "Throwaway test keys for X403-HP-2 signature vectors only. Never fund or reuse in production.",
+  "privateKey": "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "address": "0xfcad0b19bb29d4674531d6f115237e16afce377c"
+}

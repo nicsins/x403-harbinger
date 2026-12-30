@@ -9,7 +9,19 @@ import { sharedMemoryStore } from "../lib/grant-store";
 import { setClockForTests } from "../lib/clock";
 import { setInstrumentQuoteFetcherForTests } from "../lib/live-quote";
 import { PAID_NOTIFY } from "../lib/paid-notify";
-import { REAL_TX, MARKET_TX, FAKE_TX, mockRpc, defaultReceipts, withEnv, resetSharedStore } from "./helpers";
+import {
+  REAL_TX,
+  MARKET_TX,
+  FAKE_TX,
+  mockRpc,
+  receiptsForTestPayer,
+  grantHeader,
+  mintHp2Grant,
+  resetHp2Seq,
+  TEST_CLOCK_MS,
+  withEnv,
+  resetSharedStore,
+} from "./helpers";
 
 const BASE = "https://www.x403-harbinger.com";
 const stream = (headers: Record<string, string>, qs = "") =>
@@ -17,22 +29,32 @@ const stream = (headers: Record<string, string>, qs = "") =>
 const hooks = (headers: Record<string, string>, body: unknown = {}) =>
   hooksPOST(new Request(`${BASE}/v1/hooks`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }));
 
-const G = (tx: string) => ({ "X-Harbinger-Grant": `hp1.${tx}` });
+const gStream = (tx: string) => grantHeader(tx, "/v1/stream");
+const gHooks = (tx: string) => grantHeader(tx, "/v1/hooks");
+const gPatrol = (tx: string) => grantHeader(tx, "/v1/patrol");
+const gMail = (tx: string) => grantHeader(tx, "/v1/rails/agentmail");
 const W = (id: string) => ({ "X-Harbinger-Watch": id });
 const HOOK_URL = "https://example.com/harbinger-hook";
 
 let rpc: ReturnType<typeof mockRpc>;
 let restoreEnv: () => void;
+let restoreDateNow: () => void;
 beforeEach(() => {
   // Production semantics, with the in-memory store explicitly opted in for tests.
   restoreEnv = withEnv({ VERCEL_ENV: "production", GRANT_STORE: "memory" });
   resetSharedStore();
-  rpc = mockRpc(defaultReceipts());
+  resetHp2Seq();
+  setClockForTests(() => TEST_CLOCK_MS);
+  const realDateNow = Date.now;
+  Date.now = () => TEST_CLOCK_MS;
+  restoreDateNow = () => {
+    Date.now = realDateNow;
+  };
+  rpc = mockRpc(receiptsForTestPayer());
   // Stream and hooks use the real-move path. AgentMail send stays paused.
   PAID_NOTIFY.stream = true;
   PAID_NOTIFY.hooks = true;
   PAID_NOTIFY.agentmail = false;
-  setClockForTests(null);
   setInstrumentQuoteFetcherForTests(async (ids, now) =>
     ids.map((id) => ({
       instrumentId: id,
@@ -52,6 +74,7 @@ afterEach(() => {
   PAID_NOTIFY.agentmail = false;
   setInstrumentQuoteFetcherForTests(null);
   setClockForTests(null);
+  restoreDateNow?.();
   rpc.restore();
   restoreEnv();
   resetSharedStore();
@@ -71,20 +94,20 @@ describe("GET /v1/stream", () => {
     assert.equal((await stream({ "X-Harbinger-Grant": "hp1.demo", ...W("w_btc_10_1h") })).status, 403);
   });
   test("fake 64-hex -> 403", async () => {
-    assert.equal((await stream({ ...G(FAKE_TX), ...W("w_btc_10_1h") })).status, 403);
+    assert.equal((await stream({ ...(await gStream(FAKE_TX)), ...W("w_btc_10_1h") })).status, 403);
   });
   test("valid grant, no watch -> 400 watch-required (gap 3)", async () => {
-    const r = await stream(G(REAL_TX));
+    const r = await stream(await gStream(REAL_TX));
     assert.equal(r.status, 400);
     assert.equal(((await r.json()) as { error: string }).error, "watch-required");
   });
   test("valid grant, unknown watch -> 400 unknown-watch", async () => {
-    const r = await stream({ ...G(REAL_TX), ...W("w_does_not_exist") });
+    const r = await stream({ ...(await gStream(REAL_TX)), ...W("w_does_not_exist") });
     assert.equal(r.status, 400);
     assert.equal(((await r.json()) as { error: string }).error, "unknown-watch");
   });
   test("real grant on w_btc_10_1h is pending and does not spend; other watch is refused", async () => {
-    const ok = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const ok = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(ok.status, 202);
     const body = (await ok.json()) as {
       status: string;
@@ -101,30 +124,30 @@ describe("GET /v1/stream", () => {
     assert.doesNotMatch(JSON.stringify(body), /0\.99/);
     assert.deepEqual([body.grant.used, body.grant.quota], [0, 1]);
 
-    const again = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const again = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(again.status, 202);
     const body2 = (await again.json()) as { monitorId: string; grant: { used: number } };
     assert.equal(body2.monitorId, body.monitorId);
     assert.equal(body2.grant.used, 0);
 
-    const other = await stream({ ...G(REAL_TX), ...W("w_btc_5_1h") });
+    const other = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_5_1h") });
     assert.equal(other.status, 403);
     assert.equal(other.headers.get("X-Harbinger-Forbidden"), "grant-bound-to-other-watch");
   });
   test("?watch= query still names the watch", async () => {
-    const r = await stream(G(REAL_TX), "?watch=w_btc_10_1h");
+    const r = await stream(await gStream(REAL_TX), "?watch=w_btc_10_1h");
     assert.equal(r.status, 202);
     assert.equal(((await r.json()) as { watchId: string }).watchId, "w_btc_10_1h");
   });
   test("marketplace 0.004 settle -> 403 insufficient-payment on a price watch", async () => {
-    const r = await stream({ ...G(MARKET_TX), ...W("w_oil_usd") });
+    const r = await stream({ ...(await gStream(MARKET_TX)), ...W("w_oil_usd") });
     assert.equal(r.status, 403);
     assert.equal(r.headers.get("X-Harbinger-Forbidden"), "insufficient-payment");
   });
   test("prod without durable store -> 503 for tx grants; demo/unpaid still 403", async () => {
     restoreEnv();
     restoreEnv = withEnv({ VERCEL_ENV: "production" });
-    assert.equal((await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") })).status, 503);
+    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 503);
     assert.equal((await stream({ "X-Harbinger-Grant": "hp1.demo", ...W("w_btc_10_1h") })).status, 403);
     assert.equal((await stream(W("w_btc_10_1h"))).status, 403);
   });
@@ -154,13 +177,13 @@ describe("POST /v1/hooks", () => {
     assert.equal((await hooks({ "X-Harbinger-Grant": "hp1.demo" })).status, 403);
   });
   test("valid grant, no watch -> 400", async () => {
-    assert.equal((await hooks(G(REAL_TX))).status, 400);
+    assert.equal((await hooks(await gHooks(REAL_TX))).status, 400);
   });
   test("valid grant, unknown watchId in body -> 400", async () => {
-    assert.equal((await hooks(G(REAL_TX), { watchId: "w_nope" })).status, 400);
+    assert.equal((await hooks(await gHooks(REAL_TX), { watchId: "w_nope" })).status, 400);
   });
   test("fresh hook registration does not consume; a second registration stays pending", async () => {
-    const a = await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: HOOK_URL });
+    const a = await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: HOOK_URL });
     assert.equal(a.status, 202);
     const body = (await a.json()) as { protocol: string; accepted: boolean; watchId: string; status: string; grant: { used: number }; hookSecret: string };
     assert.equal(body.protocol, "x403-HARBINGER/1.0");
@@ -169,21 +192,21 @@ describe("POST /v1/hooks", () => {
     assert.equal(body.status, "pending");
     assert.equal(body.grant.used, 0);
     assert.equal(typeof body.hookSecret, "string");
-    const again = await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: HOOK_URL });
+    const again = await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: HOOK_URL });
     assert.equal(again.status, 202);
     assert.equal(((await again.json()) as { grant: { used: number } }).grant.used, 0);
-    const otherRail = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const otherRail = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(otherRail.status, 409);
     assert.equal(((await otherRail.json()) as { error: string }).error, "monitor-pending-other-kind");
   });
   test("hook registration rejects a grant bound to another watch", async () => {
-    assert.equal((await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: HOOK_URL })).status, 202);
-    const other = await hooks({ ...G(REAL_TX), ...W("w_btc_5_1h") });
+    assert.equal((await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: HOOK_URL })).status, 202);
+    const other = await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_5_1h") });
     assert.equal(other.status, 403);
     assert.equal(other.headers.get("X-Harbinger-Forbidden"), "grant-bound-to-other-watch");
   });
   test("price check uses the requested watch", async () => {
-    const r = await hooks(G(MARKET_TX), { watchId: "w_oil_usd", callbackUrl: HOOK_URL });
+    const r = await hooks(await gHooks(MARKET_TX), { watchId: "w_oil_usd", callbackUrl: HOOK_URL });
     assert.equal(r.status, 403);
     assert.deepEqual(await r.json(), { forbidden: "insufficient-payment" });
   });
@@ -194,15 +217,21 @@ describe("patrol + agentmail send share the gate", () => {
     const p = (h: Record<string, string>) => patrolPOST(new Request(`${BASE}/v1/patrol`, { method: "POST", headers: h }));
     assert.equal((await p({})).status, 403);
     assert.equal((await p({ "X-Harbinger-Grant": "hp1.demo" })).status, 403);
-    assert.equal((await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") })).status, 202);
-    const spent = await checkGrant(`hp1.${REAL_TX}`, "w_btc_10_1h", { id: "w_btc_10_1h", priceUsdc: 0.22, billing: "per-ping" }, { consume: true, store: sharedMemoryStore() });
+    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 202);
+    const patrolGrant = await mintHp2Grant(REAL_TX, "/v1/patrol", Math.floor(TEST_CLOCK_MS / 1000));
+    const spent = await checkGrant(
+      patrolGrant,
+      "w_btc_10_1h",
+      { id: "w_btc_10_1h", priceUsdc: 0.22, billing: "per-ping" },
+      { consume: true, store: sharedMemoryStore(), now: TEST_CLOCK_MS, route: "/v1/patrol" },
+    );
     assert.equal(spent.ok, true);
-    assert.equal((await p(G(REAL_TX))).status, 403); // default watch w_btc_10_1h, quota spent
-    assert.equal((await p({ ...G(REAL_TX), ...W("w_btc_5_1h") })).status, 403); // bound elsewhere
+    assert.equal((await p(await gPatrol(REAL_TX))).status, 403); // default watch w_btc_10_1h, quota spent
+    assert.equal((await p({ ...(await gPatrol(REAL_TX)), ...W("w_btc_5_1h") })).status, 403); // bound elsewhere
   });
   test("agentmail send stays paused; flipping the flag still exercises the grant gate", async () => {
-    const send = (body: Record<string, unknown>) =>
-      mailPOST(new Request(`${BASE}/v1/rails/agentmail`, { method: "POST", headers: { ...G(REAL_TX), "content-type": "application/json" }, body: JSON.stringify({ action: "send", ...body }) }));
+    const send = async (body: Record<string, unknown>) =>
+      mailPOST(new Request(`${BASE}/v1/rails/agentmail`, { method: "POST", headers: { ...(await gMail(REAL_TX)), "content-type": "application/json" }, body: JSON.stringify({ action: "send", ...body }) }));
     assert.equal((await send({ watchId: "w_btc_10_1h" })).status, 503);
     assert.equal(rpc.calls.length, 0);
     PAID_NOTIFY.agentmail = true;
@@ -219,8 +248,8 @@ describe("hotfix: paid notify paused per endpoint", () => {
     PAID_NOTIFY.agentmail = false;
   });
   test("stream, hooks and agentmail send -> 503 paid-notify-paused, no challenge, no payTo", async () => {
-    const send = mailPOST(new Request(`${BASE}/v1/rails/agentmail`, { method: "POST", headers: { ...G(REAL_TX), "content-type": "application/json" }, body: JSON.stringify({ action: "send", watchId: "w_btc_10_1h" }) }));
-    for (const r of [await stream(W("w_btc_10_1h")), await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") }), await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }), await send]) {
+    const send = mailPOST(new Request(`${BASE}/v1/rails/agentmail`, { method: "POST", headers: { ...(await gMail(REAL_TX)), "content-type": "application/json" }, body: JSON.stringify({ action: "send", watchId: "w_btc_10_1h" }) }));
+    for (const r of [await stream(W("w_btc_10_1h")), await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") }), await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }), await send]) {
       assert.equal(r.status, 503);
       assert.equal(r.headers.get("X-Harbinger-Forbidden"), null);
       assert.equal(r.headers.get("X-Harbinger-Price"), null);
@@ -230,14 +259,14 @@ describe("hotfix: paid notify paused per endpoint", () => {
     }
   });
   test("paused endpoints never redeem or consume a grant", async () => {
-    assert.equal((await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") })).status, 503);
-    assert.equal((await hooks({ ...G(REAL_TX), ...W("w_btc_10_1h") }, { callbackUrl: HOOK_URL })).status, 503);
-    const send = () =>
-      mailPOST(new Request(`${BASE}/v1/rails/agentmail`, { method: "POST", headers: { ...G(REAL_TX), "content-type": "application/json" }, body: JSON.stringify({ action: "send", watchId: "w_btc_10_1h" }) }));
+    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 503);
+    assert.equal((await hooks({ ...(await gHooks(REAL_TX)), ...W("w_btc_10_1h") }, { callbackUrl: HOOK_URL })).status, 503);
+    const send = async () =>
+      mailPOST(new Request(`${BASE}/v1/rails/agentmail`, { method: "POST", headers: { ...(await gMail(REAL_TX)), "content-type": "application/json" }, body: JSON.stringify({ action: "send", watchId: "w_btc_10_1h" }) }));
     assert.equal((await send()).status, 503);
     assert.equal(rpc.calls.length, 0);
     PAID_NOTIFY.stream = true;
-    const opened = await stream({ ...G(REAL_TX), ...W("w_btc_10_1h") });
+    const opened = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
     assert.equal(opened.status, 202);
     const body = (await opened.json()) as { status: string; grant: { used: number }; consumed: boolean };
     assert.equal(body.status, "pending");

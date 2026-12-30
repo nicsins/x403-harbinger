@@ -14,7 +14,11 @@ This is not pay-for-a-resource. It is grant-required notify. It is not x402.
 
 ## Spec
 
-- [SPEC.md](./SPEC.md) — X403-HP-1, the 1.0 memo
+- [SPEC.md](./SPEC.md) — X403-HP-2, document revision **1.1** (live wire: `x403-HARBINGER/1.0`)
+- [docs/IMPLEMENTER-GUIDE.md](./docs/IMPLEMENTER-GUIDE.md) — paid watch walkthrough (curl, TypeScript, Python)
+- [docs/ERRORS.md](./docs/ERRORS.md) — 403/400/503 reason catalog
+- [QA-CHECKLIST.md](./QA-CHECKLIST.md) — human QA sign-off
+- [test-vectors/](./test-vectors/) — hp2 EIP-191 vectors + verifier
 - [spec/harbinger-1.0.json](./spec/harbinger-1.0.json) — machine document
 - Live: `/.well-known/harbinger`
 
@@ -28,8 +32,10 @@ HTTP/1.1 403 Forbidden
 X-Harbinger-Version: x403-HARBINGER/1.0
 X-Harbinger-Forbidden: grant-required
 X-Harbinger-Price: 0.22 USDC
-X-Harbinger-Advantage-Window: 2400ms
+X-Harbinger-Advantage-Window: 2400
 ```
+
+The advantage header value is the catalog `advantageMs` as a plain number (milliseconds, no unit suffix on the wire).
 
 Retry with:
 
@@ -94,13 +100,13 @@ Publishers serve `/.well-known/harbinger` as `application/vnd.x403.harbinger+jso
 - Grant present but watch missing or unknown: **400**. No grant at all: **403** challenge, unchanged.
 - USDC `Transfer` logs to payTo in that tx are summed and must be at least the watch's `priceUsdc`.
 - The tx is bound to the first watch it is redeemed on. Other watches get **403** `grant-bound-to-other-watch`.
-- per-ping: `floor(paid / price)` pings (max 10), expiring 24h after first use. session: 24h from first use, max 288 requests.
+- per-ping: `floor(paid / price)` pings (max 10), TTL `max(24h, watch window) + 5m` grace. session: same TTL, max **288 consumed uses** (fires on stream/hooks; each patrol call counts).
 - Spent or expired gets **403** `grant-exhausted` / `grant-expired`. Records are kept, so a tx can never be re-bound.
 - **Real-move ping:** `GET /v1/stream` and `POST /v1/hooks` bind the grant with `consume:false`, store a live Yahoo quote baseline, and wait. A leg counts only when a later quote (1-minute `regularMarketPrice` / `regularMarketTime`, not the patrol's 60-minute bars) crosses that leg's direction and threshold. `all` / `any` are the watch-book rules. `firedAt` is that quote's timestamp. Correlation is Pearson over aligned returns in the window (null below 8 returns; null for a one-leg watch). There is no hard-coded `0.99`.
 - **no-move (Nic, 10 Oct 2026):** if the window ends without a match, the response is `status: "no-move"`, `firedAt: null`, and the grant is not consumed. There is no refund transaction.
-- A grant unit is consumed only when a ping fires, once. Hook registration does not spend. Delivery retries do not spend again.
+- A grant unit is consumed when a ping fires, on each successful `POST /v1/patrol`, or under session billing as above. Hook registration does not spend. Delivery retries do not spend again.
 - **AgentMail `send` stays paused** (503 `paid-notify-paused` before any grant check). Mail-sourced watches are not on this price trigger.
-- The hook pump is `GET /api/cron/notify-pump` (Vercel Cron, every minute). It is fail-closed until `CRON_SECRET` is set (`Authorization: Bearer`). Callbacks must be public https. A private or metadata target is refused.
+- The hook pump is `GET /api/cron/notify-pump` (Vercel Cron uses GET; `POST` is also accepted). Schedule in `vercel.json`, default once daily 12:00 UTC. Fail-closed until `CRON_SECRET` is set (`Authorization: Bearer`). Callbacks must be public https.
 - Storage: Upstash Redis REST (`KV_REST_API_URL`/`KV_REST_API_TOKEN` or `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`).
   Dev and preview fall back to in-memory. Production with no store answers tx grants with **503** (fail closed)
   unless `GRANT_STORE=memory` is set on purpose (per-instance only, so replay is possible across instances).
