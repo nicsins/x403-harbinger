@@ -1,3 +1,4 @@
+# Harbinger proof: vectors, unit, examples, security-regression, live-unpaid (stacked PRs).
 name: CI
 
 on:
