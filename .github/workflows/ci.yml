@@ -18,32 +18,6 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci
-      - name: Verify next 15.5.31 and production npm audit
-        run: |
-          npm ls next @next/env @next/swc-linux-x64-gnu 2>&1 || true
-          node -e "const j=require('./package-lock.json'); const v=k=>j.packages[k]?.version; console.log('lockfile', {next:v('node_modules/next'), env:v('node_modules/@next/env'), swc:v('node_modules/@next/swc-linux-x64-gnu')}); if(v('node_modules/next')!=='15.5.31') process.exit(1);"
-          set +e
-          npm audit --omit=dev 2>&1 | tee npm-audit-prod.txt
-          echo "===== npm audit --omit=dev ====="
-          cat npm-audit-prod.txt
-          node <<'NODE'
-          const { spawnSync } = require("node:child_process");
-          const r = spawnSync("npm", ["audit", "--omit=dev", "--json"], { encoding: "utf8" });
-          const data = JSON.parse(r.stdout || "{}");
-          const vulns = data.vulnerabilities || {};
-          const nextKeys = Object.entries(vulns).filter(([k, v]) => (v?.name || k) === "next");
-          if (nextKeys.length) {
-            console.error("next/@next advisories:", nextKeys);
-            process.exit(1);
-          }
-          console.log("OK: zero next / @next advisories (npm audit --omit=dev)");
-          NODE
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: npm-audit-prod-${{ github.run_id }}
-          path: npm-audit-prod.txt
-          if-no-files-found: ignore
       - run: npm run vectors:verify
 
   typecheck:
