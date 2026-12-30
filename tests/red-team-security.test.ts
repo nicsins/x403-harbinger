@@ -1,7 +1,5 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { testGrantAccount } from "./helpers";
-import { hp21Message as hp21Msg } from "../lib/grant";
 import { GET as streamGET } from "../app/api/v1/stream/route";
 import { POST as hooksPOST } from "../app/api/v1/hooks/route";
 import { POST as patrolPOST } from "../app/api/v1/patrol/route";
@@ -13,7 +11,7 @@ import {
   eoaSignatureFourWireEncodings,
   isCanonicalEoaSignature,
   isValidGrant,
-  parseHp21Grant,
+  parseHp2Grant,
   signedGrantContentNonceKey,
   type GrantWatch,
 } from "../lib/grant";
@@ -45,11 +43,6 @@ const book: Record<string, { price: number; asOf: number }> = {};
 
 function q(id: string, price: number, asOf: number) {
   book[id] = { price, asOf };
-}
-
-async function hp21Grant(tx = REAL_TX, route = ROUTE, watchId = W10.id, ts = sec(now)) {
-  const sig = await testGrantAccount.signMessage({ message: hp21Msg(tx, route, watchId, ts) });
-  return `hp2.1.${tx}.${ts}.${sig}`;
 }
 
 let rpc: ReturnType<typeof mockRpc>;
@@ -92,17 +85,18 @@ afterEach(() => {
 describe("HIGH-1 ECDSA signature malleability", () => {
   test("four wire encodings: only canonical redeems; high-s rejected; content nonce not spent on bad sig", async () => {
     const ts = sec(now);
-    const raw = await hp21Grant(REAL_TX, ROUTE, W10.id, ts);
-    const sig = parseHp21Grant(raw)!.signature;
+    const raw = await mintHp2Grant(REAL_TX, ROUTE, ts);
+    const signed = parseHp2Grant(raw)!;
+    const sig = signed.signature;
     const encodings = eoaSignatureFourWireEncodings(sig);
     assert.equal(encodings.length, 4);
     assert.ok(isCanonicalEoaSignature(encodings[0]!));
     for (let i = 1; i < encodings.length; i++) {
       assert.ok(!isCanonicalEoaSignature(encodings[i]!));
     }
-    const contentKey = signedGrantContentNonceKey(parseHp21Grant(raw)!, REAL_TX, ROUTE, W10.id);
+    const contentKey = signedGrantContentNonceKey({ ...signed, scheme: "hp2" }, REAL_TX, ROUTE, W10.id);
     for (let i = 1; i < encodings.length; i++) {
-      const wire = `hp2.1.${REAL_TX}.${ts}.${encodings[i]}`;
+      const wire = `hp2.${REAL_TX}.${ts}.${encodings[i]}`;
       const r = await checkGrant(wire, W10.id, W10, { consume: false, now, route: ROUTE, store });
       assert.equal(r.ok, false);
       if (!r.ok) assert.equal(r.reason, "grant-bad-signature");
@@ -118,11 +112,12 @@ describe("HIGH-1 ECDSA signature malleability", () => {
 
   test("altered signature does not consume content nonce; honest client still redeems", async () => {
     const ts = sec(now);
-    const good = await hp21Grant(REAL_TX, ROUTE, W10.id, ts);
+    const good = await mintHp2Grant(REAL_TX, ROUTE, ts);
+    const signed = parseHp2Grant(good)!;
     const garbageSig = (`0x${"b".repeat(64)}${"0".repeat(63)}1${"1b"}` as `0x${string}`);
     assert.ok(isCanonicalEoaSignature(garbageSig));
-    const garbage = `hp2.1.${REAL_TX}.${ts}.${garbageSig}`;
-    const contentKey = signedGrantContentNonceKey(parseHp21Grant(good)!, REAL_TX, ROUTE, W10.id);
+    const garbage = `hp2.${REAL_TX}.${ts}.${garbageSig}`;
+    const contentKey = signedGrantContentNonceKey({ ...signed, scheme: "hp2" }, REAL_TX, ROUTE, W10.id);
     const bad = await checkGrant(garbage, W10.id, W10, { consume: false, now, route: ROUTE, store });
     assert.equal(bad.ok, false);
     if (!bad.ok) assert.equal(bad.reason, "grant-bad-signature");
@@ -200,7 +195,7 @@ describe("MED-1 terminal monitor grant revival", () => {
         headers: {
           accept: "application/json",
           "X-Harbinger-Watch": W10.id,
-          "X-Harbinger-Grant": grantRaw,
+          "X-Harbinger-Grant": await mintHp2Grant(REAL_TX, ROUTE, sec(now)),
           "X-Harbinger-Monitor": monitorId,
         },
       }),

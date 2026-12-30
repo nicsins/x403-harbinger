@@ -1,6 +1,7 @@
-import { test } from "node:test";
+import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { hp21Message, isValidGrant } from "../lib/grant";
+import { setClockForTests } from "../lib/clock";
 import { MemoryGrantStore, type GrantStore } from "../lib/grant-store";
 import {
   REAL_TX,
@@ -15,33 +16,39 @@ const ZERO_SIG = "0x" + "0".repeat(130);
 const CRAWL_ROUTE = "/v1/watches";
 const WATCH = "w_btc_10_1h";
 const NOW = Date.parse("2026-10-21T23:00:00Z");
+
+let rpc: ReturnType<typeof mockRpc>;
+let restore: () => void;
+
+beforeEach(() => {
+  restore = withEnv({ VERCEL_ENV: "production", HP1_SUNSET: "2099-01-01T00:00:00Z" });
+  setClockForTests(() => NOW);
+  rpc = mockRpc(receiptsForTestPayer());
+});
+afterEach(() => {
+  rpc.restore();
+  setClockForTests(null);
+  restore();
+});
+
 test("crawl gate rejects hp2.1 with a zero signature", async () => {
-  const restore = withEnv({ HP1_SUNSET: "2099-01-01T00:00:00Z" });
-  try {
-    assert.equal(
-      await isValidGrant(`hp2.1.${TX}.${Math.floor(NOW / 1000)}.${ZERO_SIG}`, {
-        store: new MemoryGrantStore(),
-        route: CRAWL_ROUTE,
-        watchId: WATCH,
-      }),
-      false,
-    );
-  } finally {
-    restore();
-  }
+  assert.equal(
+    await isValidGrant(`hp2.1.${TX}.${Math.floor(NOW / 1000)}.${ZERO_SIG}`, {
+      store: new MemoryGrantStore(),
+      route: CRAWL_ROUTE,
+      watchId: WATCH,
+    }),
+    false,
+  );
 });
 
 test("crawl gate rejects legacy hp2 / hp1 / demo / empty", async () => {
-  const restore = withEnv({ HP1_SUNSET: "2099-01-01T00:00:00Z", VERCEL_ENV: "production" });
   const store = new MemoryGrantStore();
   const ts = Math.floor(NOW / 1000);
-  try {
-    for (const raw of [`hp2.${TX}.${ts}.${ZERO_SIG}`, `hp1.${TX}`, "hp1.demo", "", null, undefined]) {
-      assert.equal(await isValidGrant(raw as string | null | undefined, { store, route: CRAWL_ROUTE }), false);
-    }
-  } finally {
-    restore();
+  for (const raw of [`hp2.${TX}.${ts}.${ZERO_SIG}`, `hp1.${TX}`, "", null, undefined]) {
+    assert.equal(await isValidGrant(raw as string | null | undefined, { store, route: CRAWL_ROUTE }), false);
   }
+  assert.equal(await isValidGrant("hp1.demo", { store, route: CRAWL_ROUTE }), false);
 });
 
 test("crawl gate fail closed on store errors (hasCrawlTx / markCrawlTx)", async () => {
@@ -63,20 +70,13 @@ test("crawl gate fail closed on store errors (hasCrawlTx / markCrawlTx)", async 
 });
 
 test("crawl gate accepts verified hp2.1 after signature check and content nonce", async () => {
-  const restore = withEnv({ HP1_SUNSET: "2099-01-01T00:00:00Z" });
-  const rpc = mockRpc(receiptsForTestPayer());
   const store = new MemoryGrantStore();
   const ts = Math.floor(NOW / 1000);
   const sig = await testGrantAccount.signMessage({ message: hp21Message(TX, CRAWL_ROUTE, WATCH, ts) });
   const grant = `hp2.1.${TX}.${ts}.${sig}`;
-  try {
-    assert.equal(
-      await isValidGrant(grant, { store, route: CRAWL_ROUTE, watchId: WATCH, minUsdc: 0.02 }),
-      true,
-    );
-    assert.equal(await store.hasCrawlTx(TX), true);
-  } finally {
-    rpc.restore();
-    restore();
-  }
+  assert.equal(
+    await isValidGrant(grant, { store, route: CRAWL_ROUTE, watchId: WATCH, minUsdc: 0.02 }),
+    true,
+  );
+  assert.equal(await store.hasCrawlTx(TX), true);
 });
