@@ -22,8 +22,8 @@ function upperWireGrant(grant: string): string {
 function replaceGrantSignature(grant: string, newSig: string): string {
   const lastDot = grant.lastIndexOf(".");
   if (lastDot < 0) return grant;
-  const sigBody = newSig.replace(/^0x/i, "");
-  return `${grant.slice(0, lastDot + 1)}${sigBody}`;
+  const sigWire = newSig.startsWith("0x") ? newSig : `0x${newSig}`;
+  return `${grant.slice(0, lastDot + 1)}${sigWire}`;
 }
 
 export const sandboxSecurityChecks: RegisteredCheck[] = [
@@ -151,7 +151,7 @@ export const sandboxSecurityChecks: RegisteredCheck[] = [
         sb.registerPayment(tx, keys.address, 0.02);
         const ts = Math.floor(sb.clock.now() / 1000);
         const grant = await signHp21(keys.privateKey, tx, "/v1/stream", "w_test_fast", ts);
-        const sig = grant.split(".").pop()!;
+        const sig = grant.slice(grant.lastIndexOf(".") + 1);
         const mal = malleateSignatureHighS(sig.startsWith("0x") ? sig : `0x${sig}`);
         if (!mal) return;
         const malleated = replaceGrantSignature(grant, mal);
@@ -173,7 +173,11 @@ export const sandboxSecurityChecks: RegisteredCheck[] = [
         level: self.level,
         status: ok ? "pass" : "fail",
         run: "sandbox",
-        evidence: { summary: `malleable sig blocked ${ok}` },
+        evidence: {
+          summary: ok
+            ? "malleable sig blocked"
+            : `malleable sig blocked ${ok} (see r1/r2 in run)`,
+        },
       };
     },
   },
