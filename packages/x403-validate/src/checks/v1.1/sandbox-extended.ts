@@ -311,8 +311,10 @@ export const sandboxExtendedChecks: RegisteredCheck[] = [
         const open = await fetch(`${sb.origin}/v1/stream`, {
           headers: { accept: "application/json", [HEADERS.watch]: "w_test_fast", [HEADERS.grant]: g },
         });
-        const { monitorId } = (await open.json()) as { monitorId: string };
-        sb.clock.advance(1_000);
+        const openBody = (await open.json()) as { monitorId?: string };
+        const monitorId =
+          openBody.monitorId ?? open.headers.get(HEADERS.monitor) ?? "";
+        sb.clock.advance(2_000);
         const g2 = await signHp2(keys.privateKey, tx, "/v1/stream", ts());
         await fetch(`${sb.origin}/v1/stream`, {
           headers: {
@@ -322,6 +324,7 @@ export const sandboxExtendedChecks: RegisteredCheck[] = [
             [HEADERS.monitor]: monitorId,
           },
         });
+        sb.clock.advance(2_000);
         const g3 = await signHp2(keys.privateKey, tx, "/v1/stream", ts());
         const renew = await fetch(`${sb.origin}/v1/stream`, {
           headers: {
@@ -368,7 +371,10 @@ export const sandboxExtendedChecks: RegisteredCheck[] = [
             "x-sandbox-fire": "1",
           },
         });
-        const { monitorId } = (await open.json()) as { monitorId: string };
+        const openBody = (await open.json()) as { monitorId?: string };
+        const monitorId =
+          openBody.monitorId ?? open.headers.get(HEADERS.monitor) ?? "";
+        sb.clock.advance(2_000);
         const g2 = await signHp2(keys.privateKey, tx, "/v1/stream", ts());
         const r = await fetch(`${sb.origin}/v1/stream`, {
           headers: {
