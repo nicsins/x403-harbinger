@@ -70,6 +70,7 @@ export type SandboxHandle = {
   server: Server;
   watches: SandboxWatch[];
   payTo: string;
+  defects: MutantDefects;
   registerPayment: (tx: string, payer: string, priceUsdc: number) => void;
   getBinding: (txHash: string) => Promise<import("./store.js").GrantBinding | null>;
   close: () => Promise<void>;
@@ -175,6 +176,9 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
       const route = "/v1/stream";
 
       if (!grantRaw) {
+        if (defects.requireWatchHeader && !req.headers.get(HEADERS.watch)?.trim()) {
+          return json({ error: "watch-required" }, 400, { [HEADERS.forbidden]: "watch-required" });
+        }
         if (defects.allowUnpaidAccess) {
           return json({ status: "pending", monitorId: "mutant_unpaid", pollAfter: 1 }, 202);
         }
@@ -258,10 +262,15 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         return json(body, 200, { [HEADERS.correlation]: "n/a" });
       }
 
-      if (Math.random() < 0.15 || immediateFire) {
+      if (immediateFire) {
         mon.fired = true;
         await checkGrantSandbox(grantRaw, watchId, watch, route, clock.now(), store, payer, payTo, true, defects);
-        const body = { status: "fired", consumed: true, receipt: `rcpt.${watch!.id}.test` };
+        const body = {
+          status: "fired",
+          consumed: true,
+          receipt: `rcpt.${watch!.id}.test`,
+          monitorId: activeMonitorId ?? undefined,
+        };
         const hdrs: Record<string, string> = {
           [HEADERS.correlation]: "n/a",
           [HEADERS.advantage]: String(watch!.advantageMs),
@@ -407,6 +416,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
     server,
     watches,
     payTo,
+    defects,
     registerPayment(tx, payerAddr, priceUsdc) {
       payments.set(tx.toLowerCase(), mockPaymentForWatch(tx, payerAddr, payTo, priceUsdc));
     },

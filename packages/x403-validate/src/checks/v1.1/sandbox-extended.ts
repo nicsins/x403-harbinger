@@ -183,7 +183,7 @@ export const sandboxExtendedChecks: RegisteredCheck[] = [
           amountAtomic: paid,
         });
         const { startSandbox } = await import("../../sandbox/server.js");
-        const sb2 = await startSandbox({ payments, payTo: sb.payTo, clock: sb.clock });
+        const sb2 = await startSandbox({ payments, payTo: sb.payTo, clock: sb.clock, defects: sb.defects });
         try {
           const ts = () => Math.floor(sb2.clock.now() / 1000);
           for (let i = 0; i < 10; i++) {
@@ -312,7 +312,7 @@ export const sandboxExtendedChecks: RegisteredCheck[] = [
           headers: { accept: "application/json", [HEADERS.watch]: "w_test_fast", [HEADERS.grant]: g },
         });
         const { monitorId } = (await open.json()) as { monitorId: string };
-        sb.clock.advance(5_000);
+        sb.clock.advance(1_000);
         const g2 = await signHp2(keys.privateKey, tx, "/v1/stream", ts());
         await fetch(`${sb.origin}/v1/stream`, {
           headers: {
@@ -410,7 +410,7 @@ export const sandboxExtendedChecks: RegisteredCheck[] = [
           amountAtomic: usdcAtomic(0.01),
         });
         const { startSandbox } = await import("../../sandbox/server.js");
-        const sb2 = await startSandbox({ payments, payTo: sb.payTo, clock: sb.clock });
+        const sb2 = await startSandbox({ payments, payTo: sb.payTo, clock: sb.clock, defects: sb.defects });
         try {
           const g = await signHp2(keys.privateKey, tx, "/v1/stream", Math.floor(sb2.clock.now() / 1000));
           const r = await fetch(`${sb2.origin}/v1/stream`, {
@@ -548,6 +548,7 @@ export const sandboxExtendedChecks: RegisteredCheck[] = [
           payTo: sb.payTo,
           legacyPayTos: [legacy],
           clock: sb.clock,
+          defects: sb.defects,
         });
         try {
           const g = await signHp2(keys.privateKey, tx, "/v1/stream", Math.floor(sb2.clock.now() / 1000));

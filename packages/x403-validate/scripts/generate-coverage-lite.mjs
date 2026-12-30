@@ -27,8 +27,11 @@ for (const f of checkFiles) {
 const registeredIds = new Set();
 for (const f of checkFiles) {
   const text = readFileSync(join(pkgRoot, "src/checks/v1.1", f), "utf8");
-  for (const m of text.matchAll(/id:\s*"([^"]+)"[\s\S]*?specVersions:\s*\["1\.1"\]/g)) {
-    registeredIds.add(m[1]);
+  const blocks = text.split(/\n  \},\n/);
+  for (const block of blocks) {
+    if (!block.includes('specVersions: ["1.1"]')) continue;
+    const idMatch = block.match(/\bid:\s*"([^"]+)"/);
+    if (idMatch) registeredIds.add(idMatch[1]);
   }
 }
 

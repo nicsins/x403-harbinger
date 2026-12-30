@@ -100,7 +100,7 @@ export const MUTANTS: Mutant[] = [
   {
     id: "no-watch-query",
     description: "Ignore ?watch= query alias",
-    defects: { skipWatchQueryParam: true },
+    defects: { skipWatchQueryParam: true, requireWatchHeader: true },
     targets: ["sandbox.watch.query-alias"],
   },
   {
@@ -146,9 +146,9 @@ export const MUTANTS: Mutant[] = [
     targets: ["sandbox.renew.exhausted"],
   },
   {
-    id: "reject-signatures",
-    description: "Reject all hp2 signatures",
-    defects: { rejectAllSignatures: true },
+    id: "accept-bad-signatures",
+    description: "Accept malformed hp2 signatures",
+    defects: { acceptBadSignatures: true },
     targets: ["sandbox.grant.bad-signature"],
   },
   {
@@ -166,7 +166,7 @@ export const MUTANTS: Mutant[] = [
   {
     id: "rebind-after-expire",
     description: "Allow new watch after expiry window",
-    defects: { allowWatchRebind: true, shortBindingTtlMs: 1 },
+    defects: { allowWatchRebind: true, reviveExpiredOnRebind: true },
     targets: ["sandbox.forfeit.no-rebind"],
   },
   {

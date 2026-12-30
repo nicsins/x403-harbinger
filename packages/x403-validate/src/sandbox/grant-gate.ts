@@ -2,7 +2,7 @@
  * Copyright (c) 2026 nicsins, kwizzlesurp, and Grokzilla. All rights reserved.
  * UNLICENSED — see LICENSE in this package.
  */
-import { HP1_SUNSET_MS, HP2_MAX_SKEW_MS, HP2_NONCE_TTL_MS } from "../constants.js";
+import { GRANT_POLICY, HP1_SUNSET_MS, HP2_MAX_SKEW_MS, HP2_NONCE_TTL_MS } from "../constants.js";
 import {
   grantExpiresAt,
   grantQuota,
@@ -41,6 +41,8 @@ export type MutantDefects = {
   acceptReplay?: boolean;
   skipWatchBinding?: boolean;
   allowWatchRebind?: boolean;
+  /** Mutant: treat expired binding rebinding as fresh credit on a new watch. */
+  reviveExpiredOnRebind?: boolean;
   wrongPayToInDiscovery?: string;
   badWebhookHmac?: boolean;
   allowStaleTs?: boolean;
@@ -64,6 +66,8 @@ export type MutantDefects = {
   allowEmptyRoute?: boolean;
   hooksSkipConsume?: boolean;
   ignoreLegacyPayTos?: boolean;
+  requireWatchHeader?: boolean;
+  acceptBadSignatures?: boolean;
 };
 
 export async function checkGrantSandbox(
@@ -122,6 +126,9 @@ export async function checkGrantSandbox(
     if (defects.rejectAllSignatures) {
       return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
     }
+    if (defects.acceptBadSignatures) {
+      // intentionally skip signature verification
+    } else {
     let signed = false;
     for (const p of payers) {
       const recovered = await recoverHp2Signer(message, hp2.signature);
@@ -131,6 +138,7 @@ export async function checkGrantSandbox(
       }
     }
     if (!signed) return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
+    }
     if (!defects.skipNonceClaim && !defects.acceptReplay) {
       const fresh = await store.claimNonce(`${tx}:${hp2.signature}`, HP2_NONCE_TTL_MS);
       if (!fresh) return { ok: false, status: 403, reason: "grant-replayed", txHash: tx };
@@ -163,8 +171,19 @@ export async function checkGrantSandbox(
 
   if (defects.allowWatchRebind && existing && existing.watchId !== watch.id) {
     const mem = store as GrantStore & { patchBinding?: (t: string, p: Partial<GrantBinding>) => Promise<void> };
-    await mem.patchBinding?.(tx, { watchId: watch.id });
-    existing = { ...existing, watchId: watch.id };
+    if (defects.reviveExpiredOnRebind && now > existing.expiresAt) {
+      const policy = GRANT_POLICY[watch.billing];
+      await mem.patchBinding?.(tx, {
+        watchId: watch.id,
+        used: 0,
+        expiresAt: now + policy.ttlMs,
+        boundAt: now,
+      });
+      existing = { ...(await store.get(tx))! };
+    } else {
+      await mem.patchBinding?.(tx, { watchId: watch.id });
+      existing = { ...existing, watchId: watch.id };
+    }
   }
   const bindWatch = defects.skipWatchBinding && existing ? "w_other_mutant" : watch.id;
   const r = await store.redeem(tx, bindWatch, now, consume, proposal);
