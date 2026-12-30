@@ -298,30 +298,15 @@ export type IsValidGrantOpts = GrantOpts & {
 };
 
 export async function isValidGrant(
-  raw: string | null | undefined,
-  opts?: IsValidGrantOpts,
+  _raw: string | null | undefined,
+  _opts?: IsValidGrantOpts,
 ): Promise<boolean> {
-  if (!raw) return false;
-  const g = raw.trim();
-  if (g === DEMO_GRANT) return allowDemoGrant();
-
-  const signed = parseSignedGrant(g);
-  const txHash = parseTxGrant(g);
-  if (!txHash) return false;
-  const store = opts?.store === undefined ? grantStoreFromEnv() : opts.store;
-  const env = process.env;
-  if (!store && env.VERCEL_ENV === "production" && env.GRANT_STORE !== "memory") return false;
-
-  const now = nowMs();
-  if (!signed && now >= hp1Sunset()) return false;
-  if (signed && Math.abs(now - signed.ts * 1000) > HP2_MAX_SKEW_MS) return false;
-
-  const minUsdc = opts?.minUsdc ?? MIN_GRANT_USDC;
-  if (store && (await store.hasCrawlTx(txHash))) return true;
-
-  const ok = await verifyBaseUsdcGrant(txHash, minUsdc);
-  if (ok && store) await store.markCrawlTx(txHash);
-  return ok;
+  // HOTFIX (red-team HIGH-2, 2026-12-30): the watch-less crawl check did not verify
+  // the grant signature or claim a nonce, and store errors could surface as 500s.
+  // Crawl-flag reads now always fall through to the normal 403 challenge (fail closed)
+  // until a signature- and nonce-verified crawl path ships. Listings stay public
+  // without X-Harbinger-Crawl, so no public content is hidden by this change.
+  return false;
 }
 
 export type GrantWatch = { id: string; priceUsdc: number; billing: "per-ping" | "session"; /** Watch window; grant TTL is at least this long. */ windowMs?: number };
