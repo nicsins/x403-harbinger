@@ -17,7 +17,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm ci
+      - run: |
+          if [ ! -f package-lock.json ]; then npm install --package-lock-only --no-audit --no-fund; fi
+          npm ci
       - run: npm run vectors:verify
 
   typecheck:
@@ -28,7 +30,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm ci
+      - run: |
+          if [ ! -f package-lock.json ]; then npm install --package-lock-only --no-audit --no-fund; fi
+          npm ci
       - run: npm run typecheck
 
   unit:
@@ -39,7 +43,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm ci
+      - run: |
+          if [ ! -f package-lock.json ]; then npm install --package-lock-only --no-audit --no-fund; fi
+          npm ci
       - run: npm run test:unit
         env:
           CI: "true"
@@ -52,7 +58,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm ci
+      - run: |
+          if [ ! -f package-lock.json ]; then npm install --package-lock-only --no-audit --no-fund; fi
+          npm ci
       - run: npm run test:conformance
         env:
           HARBINGER_LIVE_ORIGIN: https://www.x403-harbinger.com

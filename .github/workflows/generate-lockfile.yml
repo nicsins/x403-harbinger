@@ -2,6 +2,12 @@ name: Generate lockfile
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - dropship-research-superagency-x403-docs-v1-1-3cd9
+    paths:
+      - package.json
+      - .github/workflows/generate-lockfile.yml
 
 jobs:
   lockfile:
