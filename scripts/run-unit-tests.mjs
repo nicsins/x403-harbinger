@@ -8,7 +8,12 @@ import { spawnSync } from "node:child_process";
 
 const isCi = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 const files = readdirSync("tests")
-  .filter((f) => f.endsWith(".test.ts") && f !== "conformance-live.test.ts")
+  .filter(
+    (f) =>
+      f.endsWith(".test.ts") &&
+      f !== "conformance-live.test.ts" &&
+      f !== "live-receipt-live.test.ts",
+  )
   .sort()
   .map((f) => `tests/${f}`);
 
