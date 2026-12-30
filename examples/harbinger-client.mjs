@@ -14,7 +14,13 @@ import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({
   options: {
-    origin: { type: "string", default: "https://www.x403-harbinger.com" },
+    origin: {
+      type: "string",
+      default:
+        process.env.HARBINGER_ORIGIN?.replace(/\/$/, "") ||
+        process.env.ORIGIN?.replace(/\/$/, "") ||
+        "https://www.x403-harbinger.com",
+    },
     watch: { type: "string", default: "w_btc_10_1h" },
     "live-pay": { type: "boolean", default: false },
     "legacy-hp2": { type: "boolean", default: false },
@@ -60,7 +66,9 @@ async function main() {
   }
 
   if (!args["live-pay"]) {
-    const ts = Math.floor(Date.now() / 1000);
+    const ts = process.env.HARBINGER_GRANT_TS
+      ? Number(process.env.HARBINGER_GRANT_TS)
+      : Math.floor(Date.now() / 1000);
     const fakeTx = process.env.HARBINGER_TX_HASH ?? "0x" + "22".repeat(32);
     console.log("\n[dry-run] Would pay USDC to", disc.payTo, "for", ch.body?.price);
     const msg = legacyHp2()
@@ -80,7 +88,9 @@ async function main() {
   }
   const { privateKeyToAccount } = await import("viem/accounts");
   const account = privateKeyToAccount(privateKey.trim());
-  const ts = Math.floor(Date.now() / 1000);
+  const ts = process.env.HARBINGER_GRANT_TS
+    ? Number(process.env.HARBINGER_GRANT_TS)
+    : Math.floor(Date.now() / 1000);
   const legacy = legacyHp2();
   const message = legacy
     ? hp2Message(txHash.trim(), "/v1/stream", ts)

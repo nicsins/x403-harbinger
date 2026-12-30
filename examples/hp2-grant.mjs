@@ -15,7 +15,6 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { privateKeyToAccount } from "viem/accounts";
-
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 export function resolveGrantPrivateKey() {

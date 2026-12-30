@@ -1,0 +1,42 @@
+name: x403-validate
+
+on:
+  push:
+    paths:
+      - "packages/x403-validate/**"
+      - "test-vectors/**"
+      - "lib/grant.ts"
+      - ".github/workflows/x403-validate.yml"
+  pull_request:
+    paths:
+      - "packages/x403-validate/**"
+      - "test-vectors/**"
+      - "lib/grant.ts"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install root (viem for lib/grant cross-check)
+        run: npm install
+      - name: Python hp2 example deps
+        run: pip install 'eth-account==0.14.*'
+      - name: Install validate package
+        working-directory: packages/x403-validate
+        run: npm install
+      - name: validate package typecheck
+        working-directory: packages/x403-validate
+        run: npm run typecheck
+      - name: x403-validate suite
+        working-directory: packages/x403-validate
+        run: npm run validate:all
+      - name: Client mode — reference redeem (hp2.1)
+        working-directory: packages/x403-validate
+        run: npm run validate:client -- -- node tests/fixtures/redeem-stream-hp21.mjs

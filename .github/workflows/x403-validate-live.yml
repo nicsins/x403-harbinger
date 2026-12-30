@@ -1,0 +1,29 @@
+name: x403-validate-live
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 14 * * *"
+  pull_request:
+    paths:
+      - "packages/x403-validate/**"
+      - ".github/workflows/x403-validate-live.yml"
+
+jobs:
+  live-prod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install validate package
+        working-directory: packages/x403-validate
+        run: npm install
+      - name: Live server mode (unpaid probes)
+        working-directory: packages/x403-validate
+        run: npm run validate:server -- https://www.x403-harbinger.com --spec 1.1 --json reports/ci-live-prod.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: x403-validate-live-prod
+          path: packages/x403-validate/reports/ci-live-prod.json

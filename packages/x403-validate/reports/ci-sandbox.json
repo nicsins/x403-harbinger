@@ -1,0 +1,248 @@
+{
+  "$schema": "x403-validate-report/1",
+  "toolVersion": "0.1.0",
+  "specVersion": "1.1",
+  "target": "sandbox://local",
+  "mode": "sandbox",
+  "timestamp": "2026-12-30T16:08:32.648Z",
+  "checks": [
+    {
+      "id": "static.spec.pin",
+      "specSection": "meta",
+      "level": "MUST",
+      "status": "pass",
+      "run": "static",
+      "evidence": {
+        "summary": "pinned 1.1"
+      }
+    },
+    {
+      "id": "static.vector.stream-basic",
+      "specSection": "§5.3",
+      "level": "MUST",
+      "status": "pass",
+      "run": "static",
+      "evidence": {
+        "summary": "recovered 0xfcad0b19bb29d4674531d6f115237e16afce377c"
+      }
+    },
+    {
+      "id": "static.vector.patrol-strip-api",
+      "specSection": "§5.2",
+      "level": "MUST",
+      "status": "pass",
+      "run": "static",
+      "evidence": {
+        "summary": "canonicalRoute strips /api"
+      }
+    },
+    {
+      "id": "static.vector.mixed-case-tx",
+      "specSection": "§5.2",
+      "level": "MUST",
+      "status": "pass",
+      "run": "static",
+      "evidence": {
+        "summary": "tx normalized lowercase in message"
+      }
+    },
+    {
+      "id": "static.report.hash-stable",
+      "specSection": "tooling",
+      "level": "MUST",
+      "status": "pass",
+      "run": "static",
+      "evidence": {
+        "summary": "sha256 deterministic"
+      }
+    },
+    {
+      "id": "static.hp21.pending",
+      "specSection": "§5 (hp2.1)",
+      "level": "MUST",
+      "status": "skip",
+      "run": "static",
+      "evidence": {
+        "summary": "hp2.1 checks gated until transition PR lands"
+      }
+    },
+    {
+      "id": "server.discovery.shape",
+      "specSection": "§8",
+      "level": "MUST",
+      "status": "n/a",
+      "run": "live",
+      "evidence": {
+        "summary": "live-only; run server mode"
+      }
+    },
+    {
+      "id": "server.discovery.payto-consistency",
+      "specSection": "§4",
+      "level": "MUST",
+      "status": "n/a",
+      "run": "live",
+      "evidence": {
+        "summary": "live-only"
+      }
+    },
+    {
+      "id": "server.challenge.403-grant-required",
+      "specSection": "§3",
+      "level": "MUST",
+      "status": "n/a",
+      "run": "live",
+      "evidence": {
+        "summary": "live-only"
+      }
+    },
+    {
+      "id": "server.headers.version",
+      "specSection": "§7",
+      "level": "MUST",
+      "status": "n/a",
+      "run": "live",
+      "evidence": {
+        "summary": "live-only"
+      }
+    },
+    {
+      "id": "server.no-402",
+      "specSection": "§3",
+      "level": "MUST",
+      "status": "n/a",
+      "run": "live",
+      "evidence": {
+        "summary": "live-only"
+      }
+    },
+    {
+      "id": "server.malformed-grant",
+      "specSection": "§5",
+      "level": "MUST",
+      "status": "n/a",
+      "run": "live",
+      "evidence": {
+        "summary": "live-only unpaid rejection"
+      }
+    },
+    {
+      "id": "server.citation",
+      "specSection": "SPEC",
+      "level": "SHOULD",
+      "status": "n/a",
+      "run": "live",
+      "evidence": {
+        "summary": "manual citation check"
+      }
+    },
+    {
+      "id": "server.network.asset",
+      "specSection": "§4",
+      "level": "MUST",
+      "status": "n/a",
+      "run": "live",
+      "evidence": {
+        "summary": "live-only"
+      }
+    },
+    {
+      "id": "sandbox.flow.challenge",
+      "specSection": "§6",
+      "level": "MUST",
+      "status": "pass",
+      "run": "sandbox",
+      "evidence": {
+        "summary": "challenge 403"
+      }
+    },
+    {
+      "id": "sandbox.grant.replay",
+      "specSection": "§5.4",
+      "level": "MUST",
+      "status": "pass",
+      "run": "sandbox",
+      "evidence": {
+        "summary": "replay detection true"
+      }
+    },
+    {
+      "id": "sandbox.grant.stale",
+      "specSection": "§5.4",
+      "level": "MUST",
+      "status": "pass",
+      "run": "sandbox",
+      "reasonCode": "grant-stale",
+      "evidence": {
+        "summary": "stale -> 403"
+      }
+    },
+    {
+      "id": "sandbox.grant.route-match",
+      "specSection": "§5.2",
+      "level": "MUST",
+      "status": "pass",
+      "run": "sandbox",
+      "reasonCode": "grant-bad-signature",
+      "evidence": {
+        "summary": "wrong route sig -> 403"
+      }
+    },
+    {
+      "id": "sandbox.grant.watch-binding",
+      "specSection": "§5.5",
+      "level": "MUST",
+      "status": "pass",
+      "run": "sandbox",
+      "reasonCode": "grant-bound-to-other-watch",
+      "evidence": {
+        "summary": "rebind 403"
+      }
+    },
+    {
+      "id": "sandbox.webhook.hmac",
+      "specSection": "§10",
+      "level": "MUST",
+      "status": "pass",
+      "run": "sandbox",
+      "evidence": {
+        "summary": "hmac match true"
+      }
+    },
+    {
+      "id": "sandbox.expiry.no-move",
+      "specSection": "§5.5",
+      "level": "MUST",
+      "status": "pass",
+      "run": "sandbox",
+      "evidence": {
+        "summary": "{\"status\":\"no-move\",\"firedAt\":null,\"consumed\":false}"
+      }
+    },
+    {
+      "id": "sandbox.paid-path.note",
+      "specSection": "§6",
+      "level": "SHOULD",
+      "status": "pass",
+      "run": "sandbox",
+      "evidence": {
+        "summary": "Paid-path flows exercised in sandbox."
+      }
+    }
+  ],
+  "counts": {
+    "MUST": {
+      "pass": 12,
+      "fail": 0,
+      "skip": 1,
+      "n/a": 7
+    },
+    "SHOULD": {
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "n/a": 1
+    }
+  },
+  "contentHash": "f2d1327c35f94176121b1aedd41c775c9bfe11478f9a6e57888408d8e6d4a3c3"
+}

@@ -1,0 +1,42 @@
+{
+  "name": "@x403/harbinger-validate",
+  "version": "0.1.0",
+  "private": true,
+  "license": "SEE LICENSE IN ../../LICENSE-SERVICE",
+  "description": "Conformance test engine for x403 Harbinger (preview)",
+  "type": "module",
+  "bin": {
+    "x403-validate": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test tests/vectors.test.ts tests/mutation-coverage.test.ts tests/coverage-gate.test.ts tests/client-mode.test.ts",
+    "test:strip": "node --import tsx --test tests/vectors.test.ts tests/mutation-coverage.test.ts tests/coverage-gate.test.ts tests/client-mode.test.ts",
+    "validate:sandbox": "node --import tsx src/cli.ts sandbox --spec 1.1",
+    "validate:server": "node --import tsx src/cli.ts server",
+    "validate:client": "node --import tsx src/cli.ts client",
+    "validate:mutations": "node --import tsx --test tests/mutation-coverage.test.ts",
+    "validate:examples": "node --import tsx scripts/run-examples.ts",
+    "validate:reports": "node --import tsx scripts/write-reports.ts",
+    "validate:cross-check": "node --import tsx --test tests/cross-check-grant.test.ts",
+    "coverage:generate": "node scripts/generate-coverage-lite.mjs",
+    "validate:all": "npm run coverage:generate && npm run test && npm run validate:cross-check && npm run validate:reports && npm run validate:examples"
+  },
+  "devDependencies": {
+    "@types/node": "22.16.5",
+    "tsx": "4.23.15",
+    "typescript": "5.8.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
