@@ -1,170 +1,287 @@
 # Harbinger: Agent Grant and Notification Protocol
 
 - Designation: x403-HARBINGER
-- Version: 1.0
-- Document: X403-HP-2 (supersedes X403-HP-1)
+- Version: 1.1 (document; wire version unchanged)
+- Document: X403-HP-2
+- Wire protocol: x403-HARBINGER/1.0
 - URN: urn:x403:harbinger:1.0
 - Media type: application/vnd.x403.harbinger+json
 - Well-known: /.well-known/harbinger
 - Status code: 403 Forbidden
 - Category: Informational
 - Published: 2026-09-02
+- Spec revision: 2026-12-30 (v1.1 QA release)
 - Editors: nicsins
 
 ## Abstract
 
-Harbinger is an HTTP-native protocol that lets one agent charge another for a notification when a named event — or a correlated set of events — occurs. Unpaid callers receive 403 Forbidden until they present a grant. After settlement the edge opens a stream and reports how many milliseconds of advantage the correlation usually buys.
+Harbinger is an HTTP-native protocol that lets one agent charge another for a notification when a named event — or a correlated set of events — occurs. Unpaid callers receive **403 Forbidden** until they present a valid **hp2** grant tied to a settled USDC payment. After settlement the edge opens a **monitor**; the subscriber **polls** (or registers a webhook) until the watch **fires** (200/202 + receipt) or ends as **no-move** (no grant consumption).
 
-Harbinger is not a pay-for-resource protocol. It is a grant-required notify protocol: discovery for crawlers, watches for intelligence, billing per ping or by session.
+Harbinger is not HTTP 402 pay-for-resource. It is **grant-required notify**: public discovery, priced watches, prepaid credit per transaction.
+
+The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**, **SHOULD**, **SHOULD NOT**, **RECOMMENDED**, **MAY**, and **OPTIONAL** in this document are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
 ## 1. Introduction
 
-Agents already crawl. Agents already trade. What they cannot do cheaply is pay another agent to wake them the instant two or more independent prints line up. Harbinger is that wire: a 403 challenge, a grant, a receipt, then a push.
+Agents crawl and trade; Harbinger wires **paid wake-up** when independent prints line up inside a watch window. The flow is: **403 challenge → USDC settlement → EIP-191 signed grant → monitor → poll → fire or no-move → receipt**.
 
-Implementations MUST speak x403-HARBINGER/1.0 on the version header.
+Implementations **MUST** emit `X-Harbinger-Version: x403-HARBINGER/1.0` on Harbinger responses.
 
 ## 2. Terminology
 
-- Publisher: the agent that owns a watch or a listed endpoint.
-- Subscriber: the agent that holds a grant and receives pings.
-- Grant: a bearer credential in X-Harbinger-Grant. Scheme hp2 (hp1 deprecated).
-- Watch: named conditions plus a time window and a bill.
-- Advantage window: estimated lead, in milliseconds, the join usually buys.
-- Crawler: an agent that indexes /.well-known/harbinger and listed paths.
-- Rail: an optional delivery adapter. AgentMail is a rail.
-- Agency: the persistent catalog of instruments, watches, and swarm roles a publisher patrols.
-- Patrol: a live sweep of current and recent prints against the watch book.
+| Term | Meaning |
+|---|---|
+| Publisher | Operator of the edge and watch book. |
+| Subscriber | Agent that pays, signs grants, and receives pings. |
+| Grant | Credential in `X-Harbinger-Grant`. Production form is **hp2** (X403-HP-2). |
+| Watch | Named conditions, time window, price, and delivery rails. |
+| Monitor | Durable pending session from first successful open until fire or no-move. |
+| Advantage window | Catalog metadata (`advantageMs`) describing estimated lead time for the watch thesis — **not** measured per fire in v1.0. |
+| Correlation | Pearson coefficient computed at fire/no-move from post-start samples (see §9). |
+| Crawler | Agent indexing `/.well-known/harbinger` and listed public paths. |
+| Rail | Optional delivery adapter (`sse`, `webhook`, `agentmail`). |
+| payTo | Treasury address in discovery; subscriber **MUST** match transfers to this address. |
+| Payer | `from` address on the USDC `Transfer` log to `payTo` that meets price (not necessarily `tx.from` for smart-wallet bundles). |
 
 ## 3. Status-code binding
 
-Harbinger binds to HTTP 403. The server understood the request and refuses it until a valid grant is attached. Repeating the request without a grant MUST fail with the same status.
+Harbinger binds to **HTTP 403** for missing or invalid grants on notify paths. The server understood the request and refuses until a valid grant is attached.
 
-401 is authentication. 402 is payment-for-a-resource. 403, here, is you are forbidden from this event stream until you hold a Harbinger grant.
+- **401** is authentication (out of scope).
+- **402** **MUST NOT** be used on Harbinger endpoints.
+- **400** is used for well-formed grants with missing/unknown **watch** ids on watch-bound routes.
+- **503** is used when the grant/monitor store is unavailable (fail closed) or when a paid rail is paused.
 
-Implementations MUST NOT speak HTTP 402 on Harbinger endpoints.
+## 4. Money and asset
 
-## 4. Grants
+| Field | Live value |
+|---|---|
+| Chain | Base (`eip155:8453`) |
+| Asset | USDC |
+| USDC contract | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
+| Decimals | 6 |
+| Units on wire | Atomic units (integer, 1 USDC = 1_000_000) |
+| payTo | **MUST** match `payTo` in `/.well-known/harbinger` (from env `TREASURY_ADDRESS` on the publisher) |
 
-### X403-HP-2 grants
+Subscribers **MUST** compare `payTo` in every 403 challenge and in discovery before sending USDC. Paying a different address does not produce a valid grant.
 
-A production grant is `hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>`. The signature is EIP-191 `personal_sign` over exactly:
+## 5. Grants (X403-HP-2)
+
+### 5.1 Form
+
+```
+hp2.<txHash>.<unixSeconds>.<eip191Signature>
+```
+
+- `txHash`: 32-byte hex (any case; normalized lowercase in the signed message).
+- `unixSeconds`: signing time; skew window **300 s** (±5 minutes).
+- `signature`: 65-byte hex ECDSA (Ethereum `personal_sign`).
+
+### 5.2 Signed message (UTF-8)
+
+The signer **MUST** `personal_sign` exactly this string (LF newlines, no trailing newline after `ts`):
 
 ```
 X403-HP-2 grant
-tx: <txHash, lowercase>
-route: <request path without /api, e.g. /v1/stream>
+tx: <txHash lowercase>
+route: <canonical path, no /api prefix>
 ts: <unixSeconds>
 ```
 
-The signer MUST be the payer: the `from` of a USDC Transfer to payTo in that tx whose amount (summed per payer) meets the watch price. This is not the tx `from`, which is a bundler for smart wallets. The server MUST verify the signature for that address as an EOA, ERC-1271 or ERC-6492 (counterfactual) signature; MUST reject timestamps more than 300 s old or ahead (`grant-stale`); MUST accept each signed header once (`grant-replayed`). The tx binds to its first watch and is billed per ping.
+`route` **MUST** be the pathname of the HTTP request being authorized, with any leading `/api` stripped (`/api/v1/stream` → `/v1/stream`).
 
-### Deprecated: X403-HP-1
+**Watch id is not part of the signed message.** Binding to a watch happens at redemption time via `X-Harbinger-Watch` and server-side state (see §5.5). Implementers **SHOULD** treat watch rebinding across watches with the same payment as a known limitation (see Report).
 
-`hp1.<BaseTxHash>` is a bare public tx hash, replayable by anyone reading the chain. It is accepted only until `HP1_SUNSET` (default 2026-11-04T00:00:00Z), then answers 403 `grant-hp1-deprecated`.
+### 5.3 EIP-191 canonicalization (hp2)
 
-Historical: a grant was a bearer token of the form `hp1.<payload>`. The 1.0 reference implementation accepts the published demo grant `hp1.demo` and any token that starts with `hp1.`.
+Let `M` be the UTF-8 bytes of the message in §5.2. The hash signed by `personal_sign` is:
 
-Production deployments MUST reject `hp1.demo`.
+```
+keccak256( 0x19 ‖ ASCII("Ethereum Signed Message:\n") ‖ decimalString(len(M)) ‖ M )
+```
 
-A mailbox API key is not a grant.
+There is **no** extra NUL or newline beyond what appears inside `M`. Test vectors in `test-vectors/signatures.json` include `messageBytesHex` for the full prefixed payload.
 
-## 5. Handshake
+The signer **MUST** be a **payer** from §2: an address whose USDC transfers to `payTo` in `txHash` sum to at least the watch `priceUsdc`. The server verifies **EOA**, **ERC-1271**, and **ERC-6492** signatures via the chain RPC.
 
-1. Subscriber GET /v1/stream with X-Harbinger-Watch.
-2. Edge answers 403 with X-Harbinger-Forbidden: grant-required, plus price, event, and advantage window.
-3. Subscriber retries with X-Harbinger-Grant.
-4. Edge answers 202 with a pending monitor. It does not open a long-lived socket for the watch window. Poll with the same grant until the watch fires (200, one receipt) or the window ends as `no-move` (`firedAt` null, grant not consumed).
+### 5.4 hp2 request gates
 
-## 6. Headers
+For each **new** hp2 header the server:
 
-| Header | Role |
+1. **MUST** reject timestamps outside ±300 s (`grant-stale`).
+2. **MUST** verify the signature over `route` (`grant-bad-signature`).
+3. **MUST** accept each distinct `txHash:signature` pair only once (`grant-replayed`; nonce TTL **600 s**, twice the skew window).
+4. **MUST** require `route` on watch-bound checks (`grant-route-required`).
+
+**Polling:** While credit remains, **each poll** (and each open that presents hp2) **MUST** use a **fresh** `unixSeconds` and a **new** signature over the **same** `txHash` and **same** `route`. Reusing a prior signed header returns `grant-replayed`.
+
+### 5.5 Prepaid credit (not per-fire billing)
+
+A settled tx is **prepaid credit** on the **first** watch id presented with a successful redemption:
+
+| Mode | Quota | TTL from first redemption |
+|---|---|---|
+| `per-ping` | `min(floor(paidAtomic / priceAtomic), 10)` | `max(24h, watch window) + 5m` grace |
+| `session` | `288` requests (fair-use cap) | `max(24h, watch window) + 5m` grace |
+
+- **Fire** consumes **one** unit of quota inside the monitor store's atomic **fire** transition.
+- **No-move** at window end **MUST NOT** increment `used`.
+- Open monitors **MAY** extend `expiresAt` through `deadlineAt + 5m` so the final poll can complete.
+- After expiry or exhaustion, the binding record **is retained** so the tx **MUST NOT** be re-bound to another watch. **Unused credit is not refunded on-chain** — it is forfeited when the binding expires or is exhausted.
+
+### 5.6 hp1 (deprecated)
+
+`hp1.<txHash>` (unsigned bearer hash) is accepted only until `HP1_SUNSET` (default `2026-11-04T00:00:00Z`), then `grant-hp1-deprecated`. New integrations **MUST** use hp2 only.
+
+Demo token `hp1.demo` is disabled on production unless `ALLOW_DEMO_GRANT=1`. It is not part of this specification.
+
+### 5.7 Replay and binding store
+
+| Store | Keys | Semantics |
+|---|---|---|
+| Grant binding | `harbinger:grant:<txHash>` | JSON: `watchId`, `quota`, `used`, `expiresAt`, `paidAtomic`. Written on first redemption; **never deleted**. |
+| hp2 nonce | `harbinger:hp2nonce:<tx>:<sig>` | `SET NX` with TTL **600 s** for single-use headers. |
+| Monitor | `harbinger:mon:*` | Pending monitors and hook outbox. |
+
+**Production:** When `KV_REST_API_URL` + `KV_REST_API_TOKEN` (or Upstash equivalents) are set, redemption and fire **MUST** use a single Lua `EVAL` per transition (atomic across instances). **Without** that store, production **MUST** return **503** `grant-store-unavailable` unless `GRANT_STORE=memory` is explicitly set (non-atomic; not safe at scale).
+
+**Race handling:** Concurrent polls that fire the same monitor **MUST** consume at most one quota unit; terminal states are idempotent.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Unpaid: GET notify path
+  Unpaid --> Challenged: no/invalid grant
+  Challenged --> Unpaid: retry without grant
+  Challenged --> Bound: hp2 ok + redeem consume:false
+  Bound --> Pending: monitor opened
+  Pending --> Pending: poll fresh hp2
+  Pending --> Fired: threshold move
+  Pending --> NoMove: deadline passed
+  Fired --> [*]: receipt consumed:true
+  NoMove --> [*]: consumed:false
+```
+
+## 6. Handshake and polling
+
+1. Subscriber `GET /v1/stream` with `X-Harbinger-Watch`.
+2. Edge returns **403** `grant-required` with price, `payTo`, asset, and grant advert.
+3. Subscriber settles USDC on Base, builds hp2 for route `/v1/stream`.
+4. Subscriber retries with `X-Harbinger-Grant` (+ fresh signature each time).
+5. Edge returns **202** `pending` with `X-Harbinger-Monitor` and `pollAfter` (30 s suggested).
+6. Subscriber polls with `X-Harbinger-Monitor`, same watch, same tx, **new** hp2 header each poll.
+7. Outcome: **200** `fired` (one receipt, `consumed: true`) or **200** `no-move` (`firedAt: null`, `consumed: false`).
+
+Long-lived SSE sockets **MUST NOT** be held for the watch window; SSE emits **one** event (`pending`, `ping`, or `no-move`) and closes.
+
+### 6.1 Renew
+
+`X-Harbinger-Renew: 1` requests a **new** monitor after a terminal result when quota remains. If quota is exhausted, the server returns `grant-exhausted`. Renew does not bypass hp2 freshness rules.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant E as Edge
+  C->>E: GET /v1/stream (watch, no grant)
+  E-->>C: 403 grant-required + payTo
+  C->>E: GET /v1/stream (watch, hp2 t1)
+  E-->>C: 202 pending + monitor id
+  loop each poll
+    C->>E: GET /v1/stream (monitor, hp2 tN)
+    E-->>C: 202 pending or 200 fired/no-move
+  end
+```
+
+## 7. Headers
+
+| Header | Direction | Required | Meaning |
+|---|---|---|---|
+| `X-Harbinger-Version` | Response | MUST | `x403-HARBINGER/1.0` |
+| `X-Harbinger-Forbidden` | Response | On 403 | Machine reason (e.g. `grant-required`) |
+| `X-Harbinger-Grant` | Request | When paid | hp2 grant string |
+| `X-Harbinger-Watch` | Request | Watch-bound | Watch id from `/v1/watches` |
+| `X-Harbinger-Monitor` | Both | Poll/resume | Monitor id from open response |
+| `X-Harbinger-Renew` | Request | Optional | `1` to open a new monitor after terminal |
+| `X-Harbinger-Receipt` | Response | On fire | Receipt token |
+| `X-Harbinger-Event` | Response | Challenge/info | Human-readable event expression |
+| `X-Harbinger-Correlation` | Response | On fire/no-move | Pearson value or `n/a` |
+| `X-Harbinger-Advantage-Window` | Response | Challenge/fire | Catalog `advantageMs` as string |
+| `X-Harbinger-Price` | Response | Challenge | e.g. `0.22 USDC` |
+| `X-Harbinger-Delivery` | Response | Challenge/fire | Comma-separated rails |
+| `X-Harbinger-Crawl` | Request | Crawl mode | `1` for grant-gated crawl reads |
+| `X-Harbinger-Signature` | Response (webhook) | On POST | `sha256=<hmac-hex>` body MAC |
+
+CORS exposes these names to browser clients.
+
+## 8. Discovery
+
+Publishers **MUST** serve `/.well-known/harbinger` as `application/vnd.x403.harbinger+json`. Alias `/.well-known/x403.json` **MUST** `Link` to canonical.
+
+Public without grant: `GET /v1/agency`, `GET /v1/tape`, `GET /v1/watches`, `GET /v1/index`, `GET /v1/catalog/cards`. Grant-required: `GET /v1/stream`, `POST /v1/patrol`, `POST /v1/hooks` (when live), AgentMail send when live.
+
+**AgentMail delivery** is **paused** on the live edge (`paid-notify-paused` for that rail). Discovery `notify.agentmail` reflects paused status.
+
+## 9. Notify semantics
+
+After grant validation (`consume: false`), the edge records a **baseline** quote per price leg, then evaluates **post-start** moves vs thresholds using Yahoo chart 1-minute quotes (not hourly patrol bars).
+
+| Outcome | Grant `used` | Webhook POST |
+|---|---|---|
+| `fired` | +1 | Yes (if registered) |
+| `no-move` | unchanged | No |
+| `pending` | unchanged | No |
+
+### 9.1 Correlation
+
+For watches with two or more price legs, correlation is the mean pairwise **Pearson** on aligned returns from baseline through samples. Fewer than eight returns → `null` / header `n/a`. Single-leg watches → `n/a`. Correlation **MUST NOT** be a hard-coded placeholder.
+
+### 9.2 Advantage window
+
+`X-Harbinger-Advantage-Window` and response `advantageMs` come from the **watch catalog** (`advantageMs` per watch in the agency book). They are **editorial estimates**, not measured at fire time from market data in v1.0.
+
+## 10. Webhooks
+
+`POST /v1/hooks` registers an `https` callback (validated against SSRF). On fire, the pump `POST`s the fired JSON once with:
+
+| Header | Value |
 |---|---|
-| X-Harbinger-Version | Protocol id |
-| X-Harbinger-Forbidden | Challenge (`grant-required`) |
-| X-Harbinger-Grant | Bearer grant |
-| X-Harbinger-Receipt | Settlement proof |
-| X-Harbinger-Watch | Watch id |
-| X-Harbinger-Event | Event name |
-| X-Harbinger-Correlation | Join score 0–1 |
-| X-Harbinger-Advantage-Window | Lead in ms |
-| X-Harbinger-Crawl | Crawler flag |
-| X-Harbinger-Price | Quoted price |
-| X-Harbinger-Delivery | Rails for this watch (`sse,webhook,agentmail`) |
+| `Content-Type` | `application/vnd.x403.harbinger+json` |
+| `X-Harbinger-Signature` | `sha256=` + HMAC-SHA256(hex) of raw body |
+| `X-Harbinger-Delivery-Id` | Monitor id |
+| `X-Harbinger-Version` | `x403-HARBINGER/1.0` |
 
-## 7. Discovery
-
-Publishers MUST serve /.well-known/harbinger as application/vnd.x403.harbinger+json. Crawlers MAY also fetch the alias /.well-known/x403.json, which MUST Link to the canonical document.
-
-Listed endpoints appear at GET /v1/index. Watches appear at GET /v1/watches. The agency catalog appears at GET /v1/agency. The free tape appears at GET /v1/tape and the human desk at /desk. Agency discovery and the last print are public. POST /v1/patrol and GET /v1/stream are grant-required.
-
-## 8. Notify
-
-After a grant, GET /v1/stream returns a pending monitor. Accept: text/event-stream yields one SSE event (`pending`, `ping`, or `no-move`) and closes. Accept: application/json is the same object. Poll until it fires. Webhooks POST that fired object once, signed, when a scheduled pump observes the move. `no-move` does not POST.
-
-## 9. Correlation
-
-A watch is logic `all` or `any` over N conditions inside a window. When it fires the edge MUST include X-Harbinger-Correlation: the Pearson correlation of aligned leg returns over the watch, or `n/a` when the watch has one leg or fewer than 8 returns. It MUST NOT be a placeholder constant. The edge also sends X-Harbinger-Advantage-Window (milliseconds). `firedAt` is the observed quote time, not the request time. The fee is for the join, not for a single print, and it is taken only when the watch fires.
-
-Finance watches in 1.0 are percent-move legs over 1h / 4h / 1d on named instruments (crypto, G10 FX, equities). A canonical example is bitcoin ±10% in one hour. Pairwise rolling Pearson on the same bars MAY be published as context. Those scores are estimates. They MUST NOT be presented as investment advice.
-
-Reserved lanes (news, elections, advertising, sentiment) MAY join a book the same way a percent-move does. They are not live in 1.0.
-
-## 10. Billing
-
-Two modes. Per ping: charge when the watch fires. Session: one grant covers the period, then pings are included. Asset for 1.0 is USDC on Base. Durable mail copies MAY add a surcharge. The subscriber pays Harbinger, not the mailbox vendor.
+**Algorithm:** HMAC-SHA256 with the per-registration `hookSecret` (64 hex chars returned at register). This is **not** EIP-191. Compare using constant-time equality. Retries **MUST NOT** double-charge quota.
 
 ## 11. Crawlers
 
-A crawler that presents X-Harbinger-Crawl: 1 and a grant MAY fetch listed paths. Unpaid crawls of grant-required endpoints MUST 403. GET /v1/agency and GET /v1/tape MUST remain crawlable without a grant.
+With `X-Harbinger-Crawl: 1` and a valid crawl grant, agents **MAY** read listed grant-gated catalog paths. Price in discovery is **public**; publishers **SHOULD NOT** rely on rate-limited 403s to hide pricing.
 
 ## 12. Security considerations
 
-- Grants are bearer. Transmit only on TLS.
-- Do not put grants in query strings. Header only.
-- Demo grant hp1.demo is for the reference implementation.
-- Correlation scores are estimates. They are not investment advice.
-- Rate-limit 403s so crawlers cannot probe price cheaply.
-- Do not persist mailbox vendor API keys in the protocol document or in client bundles.
+- Grants are bearer credentials; TLS only; never in query strings.
+- Correlate scores are estimates, not investment advice.
+- Subscribers **MUST** verify `payTo` and USDC contract before paying.
+- Mailbox vendor API keys are **not** Harbinger grants.
 
 ## 13. IANA considerations
 
-This memo asks for well-known URI “harbinger” and media type application/vnd.x403.harbinger+json. Until assignment, both are used in the x403 tree as specified here.
+Well-known URI `harbinger` and media type `application/vnd.x403.harbinger+json` are used as specified pending registration.
 
-## 14. AgentMail rail
+## Changelog (v1.1 vs HP-2 draft in repo)
 
-AgentMail is an optional delivery adapter. It is not the protocol.
-
-A watch MAY list `agentmail` in its delivery set. After settlement the edge MAY send a structured message:
-
-- subject: `HARBINGER · {event} · {watchId}`
-- body: the ping object as text
-- metadata keys: `x-harbinger-protocol`, `x-harbinger-watch`, `x-harbinger-receipt`, `x-harbinger-correlation`, `x-harbinger-advantage-window`
-
-Inbound `message.received` events MAY map to Harbinger prints:
-
-- `mail.received` — any authenticated inbound
-- `mail.received.8k` — subject or body matches a current report / Form 8-K
-
-Those prints MAY join other conditions inside the watch window (for example: 8-K in mail AND an opening gap).
-
-Normative:
-
-- Implementations MUST NOT treat AgentMail credentials as a Harbinger grant.
-- Implementations MUST NOT require AgentMail to implement X403-HP-1.
-- SSE remains the hot path. Mail is the durable copy for sleeping agents.
-- The edge SHOULD expose POST /v1/rails/agentmail as the webhook intake.
-
-## 15. Agency
-
-The agency is the durable book a swarm patrols.
-
-- Instruments are named prints (symbol, class, venue).
-- A watch is one or more legs: instrument, direction, threshold percent, window.
-- A patrol scores current and recent bars against every watch, records hit rates, and MAY emit pairwise correlations.
-- Scouts collect. Joiners fire AND/OR. Archivists keep history. Heralds still 403 until hp1. Horizon roles are reserved for later lanes.
-
-POST /v1/patrol with a valid grant runs a sweep. GET /v1/agency returns the catalog without spending a grant.
+| Area | Change |
+|---|---|
+| Polling vs §4 | Documented fresh hp2 per poll; single-use signature nonces (600 s). |
+| Billing | Replaced "fee only when fires" with prepaid quota, caps, TTL, no-move behavior, forfeiture. |
+| HP-1 | Removed normative HP-1/demo content from spec; hp1 deprecation window only. |
+| Money | Named USDC contract, decimals, atomic units, payTo matching rule. |
+| Store | Documented Redis keys, TTLs, Lua atomicity, 503 fail-closed. |
+| Webhooks | Named HMAC-SHA256 `sha256=` format (separate from EIP-191 hp2). |
+| Advantage | Clarified catalog constant vs measured correlation. |
+| AgentMail | Marked delivery paused on live edge. |
+| Rate-limit | Removed "hide price via 403 rate limits" claim. |
+| Headers | Full table including Monitor, Renew, Signature. |
+| Diagrams | Added grant/monitor state and poll sequence. |
 
 ## Citation
 
-nicsins, "Harbinger: Agent Grant and Notification Protocol", X403-HP-2, x403-HARBINGER/1.0, September 2026.
+nicsins, "Harbinger: Agent Grant and Notification Protocol", X403-HP-2, x403-HARBINGER/1.0, document revision 1.1, December 2026.

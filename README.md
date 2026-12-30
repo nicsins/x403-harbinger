@@ -14,7 +14,11 @@ This is not pay-for-a-resource. It is grant-required notify. It is not x402.
 
 ## Spec
 
-- [SPEC.md](./SPEC.md) — X403-HP-1, the 1.0 memo
+- [SPEC.md](./SPEC.md) — X403-HP-2, document revision **1.1** (live wire: `x403-HARBINGER/1.0`)
+- [docs/IMPLEMENTER-GUIDE.md](./docs/IMPLEMENTER-GUIDE.md) — paid watch walkthrough (curl, TypeScript, Python)
+- [docs/ERRORS.md](./docs/ERRORS.md) — 403/400/503 reason catalog
+- [QA-CHECKLIST.md](./QA-CHECKLIST.md) — human QA sign-off
+- [test-vectors/](./test-vectors/) — hp2 EIP-191 vectors + verifier
 - [spec/harbinger-1.0.json](./spec/harbinger-1.0.json) — machine document
 - Live: `/.well-known/harbinger`
 
