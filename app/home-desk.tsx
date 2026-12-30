@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ReturnHook } from "./components/return-hook";
+import { VideoFeeds } from "./components/video-feeds";
 import { NETWORK_EDGES, VIDEO_FEEDS, type DeskSnapshot } from "@/lib/desk";
 import { PAY_TO, PROTOCOL, SERVICES, WATCHES } from "@/lib/protocol";
 
@@ -105,30 +106,8 @@ export function HomeDesk({ desk }: { desk: DeskSnapshot | null }) {
       </section>
 
       <section id="feeds" className="rise rise-4">
-        <p className="tape">Live news · Bloomberg and Sky</p>
-        <div className="grid-3 cols-2" style={{ marginTop: 12 }}>
-          {VIDEO_FEEDS.map((v) => (
-            <article className="panel" key={v.id}>
-              <p className="tape">{v.title}</p>
-              <p className="muted">{v.note}</p>
-              <div className="video">
-                <iframe
-                  title={v.title}
-                  src={`https://www.youtube-nocookie.com/embed/live_stream?channel=${v.channel}`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
-                  loading="lazy"
-                  referrerPolicy="strict-origin-when-cross-origin"
-                />
-              </div>
-              <p className="mono" style={{ marginTop: 8 }}>
-                <a href={`https://www.youtube.com/channel/${v.channel}`} rel="noopener noreferrer" target="_blank">
-                  Open on YouTube
-                </a>
-              </p>
-            </article>
-          ))}
-        </div>
+        <p className="tape">News and videos</p>
+        <VideoFeeds feeds={VIDEO_FEEDS} />
       </section>
 
       <section>

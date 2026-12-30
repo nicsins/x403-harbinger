@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ReturnHook } from "../components/return-hook";
+import { VideoFeeds } from "../components/video-feeds";
 import type { DeskPrint, DeskSnapshot } from "@/lib/desk";
 
 function fmtPct(n: number | null | undefined) {
@@ -237,30 +238,8 @@ export function Board({ initial }: { initial: DeskSnapshot }) {
       </section>
 
       <section id="feeds">
-        <p className="tape">Live news · when the channel is on</p>
-        <div className="grid-3 cols-2" style={{ marginTop: 12 }}>
-          {snap.videos.map((v) => (
-            <article className="panel" key={v.id}>
-              <p className="tape">{v.title}</p>
-              <p className="muted">{v.note}</p>
-              <div className="video">
-                <iframe
-                  title={v.title}
-                  src={`https://www.youtube-nocookie.com/embed/live_stream?channel=${v.channel}`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
-                  loading="lazy"
-                  referrerPolicy="strict-origin-when-cross-origin"
-                />
-              </div>
-              <p className="mono" style={{ marginTop: 8 }}>
-                <a href={`https://www.youtube.com/channel/${v.channel}`} rel="noopener noreferrer" target="_blank">
-                  Open on YouTube
-                </a>
-              </p>
-            </article>
-          ))}
-        </div>
+        <p className="tape">News and videos</p>
+        <VideoFeeds feeds={snap.videos} />
       </section>
     </main>
   );

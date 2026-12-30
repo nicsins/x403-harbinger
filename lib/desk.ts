@@ -81,12 +81,6 @@ export const VIDEO_FEEDS = [
     channel: "UCIALMKvObZNtJ6AmdCLP7Lg",
     note: "Markets, 24h. Live when the channel is on.",
   },
-  {
-    id: "sky",
-    title: "Sky News",
-    channel: "UCoMdktPbSTixShs3mvgTg-A",
-    note: "Breaking. Live when the channel is on.",
-  },
 ];
 
 export const NETWORK_EDGES = [
