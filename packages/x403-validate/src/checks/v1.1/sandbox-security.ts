@@ -20,10 +20,10 @@ function upperWireGrant(grant: string): string {
 }
 
 function replaceGrantSignature(grant: string, newSig: string): string {
-  const parts = grant.split(".");
-  if (parts.length < 4) return grant;
-  parts[parts.length - 1] = newSig.replace(/^0x/i, "");
-  return parts.join(".");
+  const lastDot = grant.lastIndexOf(".");
+  if (lastDot < 0) return grant;
+  const sigBody = newSig.replace(/^0x/i, "");
+  return `${grant.slice(0, lastDot + 1)}${sigBody}`;
 }
 
 export const sandboxSecurityChecks: RegisteredCheck[] = [
@@ -245,14 +245,16 @@ export const sandboxSecurityChecks: RegisteredCheck[] = [
         const body = (await open.json()) as { monitorId?: string };
         const mon = body.monitorId!;
         sb.clock.advance(5_000);
-        await fetch(`${sb.origin}/v1/stream`, {
+        const gPoll = await signHp2(keys.privateKey, tx, "/v1/stream", ts());
+        const pollRes = await fetch(`${sb.origin}/v1/stream`, {
           headers: {
             accept: "application/json",
             [HEADERS.watch]: "w_test_fast",
-            [HEADERS.grant]: g1,
+            [HEADERS.grant]: gPoll,
             [HEADERS.monitor]: mon,
           },
         });
+        await pollRes.json();
         sb.clock.advance(HOUR_MS * 26);
         const g2 = await signHp2(keys.privateKey, tx, "/v1/stream", ts());
         const r = await fetch(`${sb.origin}/v1/stream`, {

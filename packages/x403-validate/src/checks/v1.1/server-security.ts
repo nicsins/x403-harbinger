@@ -30,10 +30,9 @@ function skipLive(ctx: { mode: string }) {
 }
 
 function replaceGrantSignature(grant: string, newSig: string): string {
-  const parts = grant.split(".");
-  if (parts.length < 4) return grant;
-  parts[parts.length - 1] = newSig.replace(/^0x/i, "");
-  return parts.join(".");
+  const lastDot = grant.lastIndexOf(".");
+  if (lastDot < 0) return grant;
+  return `${grant.slice(0, lastDot + 1)}${newSig.replace(/^0x/i, "")}`;
 }
 
 export const serverSecurityChecks: RegisteredCheck[] = [
