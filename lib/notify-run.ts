@@ -371,6 +371,12 @@ async function evaluate(m: Monitor, watch: Watch, book: WatchDef, check: OkCheck
   if (decision.action === "fire") {
     const fin = await store.fire(m.id, now, decision.firedAt, fireBody(watch, m, check, decision) as Record<string, unknown>, decision.sample);
     if (fin.ok) return { kind: "monitor", monitor: fin.monitor };
+    if (fin.reason === "exhausted" || fin.reason === "expired") {
+      const latest = (await store.get(m.id)) ?? (await store.findByGrant(m.grantKey, m.watchId));
+      if (latest && (latest.status === "fired" || latest.status === "no-move")) {
+        return { kind: "monitor", monitor: latest };
+      }
+    }
     return { kind: "deny", reason: fin.reason, ...(fin.binding ? { binding: fin.binding } : {}) };
   }
   if (decision.action === "no-move") {
@@ -459,20 +465,8 @@ function quotaSpent(check: OkCheck): boolean {
   return check.kind === "tx" && check.binding.used >= check.binding.quota;
 }
 
-/** Concurrent polls: one may fire and spend the grant while the other is still in gateGrant. */
-async function renderTerminalMonitorIfAny(
-  request: Request,
-  watch: Watch,
-  check: OkCheck,
-  store: MonitorStore,
-): Promise<Response | null> {
-  const grantKey = check.kind === "tx" ? check.txHash : "demo";
-  const existing = await store.findByGrant(grantKey, watch.id);
-  if (existing && (existing.status === "fired" || existing.status === "no-move")) {
-    return render(request, watch, check, existing);
-  }
-  return null;
-}
+/** Bare stream poll that loses the redeem race right after a peer fired (see trigger concurrent test). */
+const STREAM_FIRE_STRAGGLER_MS = 15_000;
 
 async function withStore<T>(fn: (store: MonitorStore) => Promise<T>): Promise<T | Response> {
   const store = monitorStoreFromEnv();
@@ -516,13 +510,21 @@ export async function handleStream(request: Request): Promise<Response> {
       return render(request, gate.watch, check, step.monitor);
     }
     if (quotaSpent(check) && !renew) {
-      const terminal = await renderTerminalMonitorIfAny(request, gate.watch, check, store);
-      if (terminal) return terminal;
+      const grantKey = check.kind === "tx" ? check.txHash : "demo";
+      const existing = await store.findByGrant(grantKey, gate.watch.id);
+      const firedAt = existing?.firedAt ?? null;
+      if (
+        !monitorHeader &&
+        existing &&
+        (existing.status === "fired" || existing.status === "no-move") &&
+        firedAt != null &&
+        nowMs() - firedAt <= STREAM_FIRE_STRAGGLER_MS
+      ) {
+        return render(request, gate.watch, check, existing);
+      }
       return denyResponse(gate.watch, check, "exhausted");
     }
     if (quotaSpent(check) && renew) {
-      const terminal = await renderTerminalMonitorIfAny(request, gate.watch, check, store);
-      if (terminal) return terminal;
       return denyResponse(gate.watch, check, "exhausted");
     }
     const opened = await openOrResume("stream", gate.watch, book, check, store, renew);
