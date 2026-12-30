@@ -89,13 +89,14 @@ function json(data: unknown, status = 200, extraHeaders: Record<string, string> 
 
 export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHandle> {
   const clock = opts.clock ?? createClock(1_700_000_000_000);
-  const payTo = (opts.defects?.wrongPayToInDiscovery ?? opts.payTo ?? "0x000000000000000000000000000000000000dEaD").toLowerCase();
+  const defects = opts.defects ?? {};
+  const payTo = (defects.wrongPayToInDiscovery ?? opts.payTo ?? "0x000000000000000000000000000000000000dEaD").toLowerCase();
   const payments = opts.payments ?? new Map();
+  const legacyPayTos = defects.ignoreLegacyPayTos ? [] : opts.legacyPayTos;
   const payer =
     opts.paymentVerifier ??
-    createMockPaymentVerifier(payments, { legacyPayTos: opts.legacyPayTos });
+    createMockPaymentVerifier(payments, { legacyPayTos });
   const store = createMemoryGrantStore(clock);
-  const defects = opts.defects ?? {};
   const watches = DEFAULT_WATCHES.map((w) =>
     opts.testWindowMs ? { ...w, windowMs: opts.testWindowMs } : w,
   );
@@ -117,12 +118,9 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
   }
 
   function resolveWatchId(req: Request, url: URL, bodyWatch?: string): string | null {
-    return (
-      req.headers.get(HEADERS.watch)?.trim() ||
-      url.searchParams.get("watch")?.trim() ||
-      bodyWatch?.trim() ||
-      null
-    );
+    const fromQuery = defects.skipWatchQueryParam ? null : url.searchParams.get("watch")?.trim();
+    const fromBody = defects.hooksIgnoreBodyWatch ? null : bodyWatch?.trim();
+    return req.headers.get(HEADERS.watch)?.trim() || fromQuery || fromBody || null;
   }
 
   function wantsSse(req: Request): boolean {
@@ -181,6 +179,11 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
           return json({ status: "pending", monitorId: "mutant_unpaid", pollAfter: 1 }, 202);
         }
         const w = watch ?? watches[0]!;
+        const challengeHdrs: Record<string, string> = { [HEADERS.forbidden]: "grant-required" };
+        if (!defects.omitChallengeHeaders) {
+          challengeHdrs[HEADERS.price] = `${w.priceUsdc} USDC`;
+          challengeHdrs[HEADERS.advantage] = String(w.advantageMs);
+        }
         return json(
           {
             forbidden: "grant-required",
@@ -191,11 +194,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
             grant: grantAdvert,
           },
           403,
-          {
-            [HEADERS.forbidden]: "grant-required",
-            [HEADERS.price]: `${w.priceUsdc} USDC`,
-            [HEADERS.advantage]: String(w.advantageMs),
-          },
+          challengeHdrs,
         );
       }
 
@@ -217,17 +216,17 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
 
       const renew = req.headers.get(HEADERS.renew) === "1";
       if (renew && activeMonitorId) {
-        const prev = monitors.get(activeMonitorId);
-        if (prev && (prev.fired || prev.noMove)) {
-          const bind = await store.get(g.txHash);
-          if (bind && bind.used >= bind.quota) {
-            return json({ forbidden: "grant-exhausted" }, 403, { [HEADERS.forbidden]: "grant-exhausted" });
-          }
+        const bind = await store.get(g.txHash);
+        if (bind && bind.used >= bind.quota && !defects.renewIgnoresExhausted) {
+          return json({ forbidden: "grant-exhausted" }, 403, { [HEADERS.forbidden]: "grant-exhausted" });
+        }
+        if (!defects.noRenewSpawn) {
           activeMonitorId = null;
         }
       }
 
       let mon = activeMonitorId ? monitors.get(activeMonitorId) : undefined;
+      const immediateFire = req.headers.get("x-sandbox-fire") === "1";
       if (!mon) {
         const id = `mon_${randomBytes(4).toString("hex")}`;
         mon = {
@@ -238,14 +237,18 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
           noMove: false,
         };
         monitors.set(id, mon);
-        const openBody = { status: "pending", monitorId: id, pollAfter: 1 };
-        if (wantsSse(req) && !defects.sseUses202) {
-          return sseOnce(openBody, 200, { [HEADERS.monitor]: id });
+        activeMonitorId = id;
+        if (!immediateFire) {
+          const openBody = { status: "pending", monitorId: id, pollAfter: 1 };
+          if (wantsSse(req) && !defects.sseUses202) {
+            return sseOnce(openBody, 200, { [HEADERS.monitor]: id });
+          }
+          const jsonStatus = defects.jsonOpenUses200 ? 200 : 202;
+          if (wantsSse(req) && defects.sseUses202) {
+            return json(openBody, 202, { [HEADERS.monitor]: id });
+          }
+          return json(openBody, jsonStatus, { [HEADERS.monitor]: id });
         }
-        if (wantsSse(req) && defects.sseUses202) {
-          return json(openBody, 202, { [HEADERS.monitor]: id });
-        }
-        return json(openBody, 202, { [HEADERS.monitor]: id });
       }
 
       if (clock.now() >= mon.deadlineAt && !defects.neverNoMove) {
@@ -255,15 +258,15 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         return json(body, 200, { [HEADERS.correlation]: "n/a" });
       }
 
-      if (Math.random() < 0.15 || req.headers.get("x-sandbox-fire") === "1") {
+      if (Math.random() < 0.15 || immediateFire) {
         mon.fired = true;
         await checkGrantSandbox(grantRaw, watchId, watch, route, clock.now(), store, payer, payTo, true, defects);
         const body = { status: "fired", consumed: true, receipt: `rcpt.${watch!.id}.test` };
-        const hdrs = {
-          [HEADERS.receipt]: body.receipt,
+        const hdrs: Record<string, string> = {
           [HEADERS.correlation]: "n/a",
           [HEADERS.advantage]: String(watch!.advantageMs),
         };
+        if (!defects.omitFireReceipt) hdrs[HEADERS.receipt] = body.receipt;
         if (wantsSse(req)) return sseOnce(body, 200, hdrs);
         return json(body, 200, hdrs);
       }
@@ -287,13 +290,13 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         store,
         payer,
         payTo,
-        true,
+        !defects.patrolSkipsConsume,
         defects,
       );
       if (!g.ok) {
         return json({ forbidden: g.reason, payTo, asset: "USDC" }, g.status, { [HEADERS.forbidden]: g.reason });
       }
-      return json({ status: "patrolled", consumed: true, watchId: watch!.id }, 200, {
+      return json({ status: "patrolled", consumed: !defects.patrolSkipsConsume, watchId: watch!.id }, 200, {
         [HEADERS.receipt]: `patrol.${watch!.id}`,
       });
     }
@@ -331,20 +334,18 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
       const secret = randomBytes(32).toString("hex");
       const hookId = `hook_${randomBytes(4).toString("hex")}`;
       hooks.set(hookId, { secret, callback: bodyJson.callbackUrl ?? "", watchId: watch!.id });
-      if (req.headers.get("x-sandbox-hook-fire") === "1") {
+      if (req.headers.get("x-sandbox-hook-fire") === "1" && !defects.hooksSkipConsume) {
         await checkGrantSandbox(grantRaw, watchId, watch, route, clock.now(), store, payer, payTo, true, defects);
       }
       return json({ hookId, hookSecret: secret, route: "/v1/hooks" }, 200);
     }
 
     if (path === "/.well-known/x403.json" && req.method === "GET") {
-      return new Response(JSON.stringify({ alias: true }), {
-        status: 200,
-        headers: {
-          "content-type": "application/json",
-          link: '</.well-known/harbinger>; rel="canonical"',
-        },
-      });
+      const aliasHeaders: Record<string, string> = { "content-type": "application/json" };
+      if (!defects.omitDiscoveryAlias) {
+        aliasHeaders.link = '</.well-known/harbinger>; rel="canonical"';
+      }
+      return new Response(JSON.stringify({ alias: true }), { status: 200, headers: aliasHeaders });
     }
 
     if (path === "/v1/internal/no-route-grant" && req.method === "GET") {

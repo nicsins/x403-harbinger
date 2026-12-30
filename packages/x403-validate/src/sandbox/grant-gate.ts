@@ -49,6 +49,21 @@ export type MutantDefects = {
   acceptInsufficientPayment?: boolean;
   allowHp1AfterSunset?: boolean;
   sseUses202?: boolean;
+  jsonOpenUses200?: boolean;
+  skipWatchQueryParam?: boolean;
+  hooksIgnoreBodyWatch?: boolean;
+  patrolSkipsConsume?: boolean;
+  unlimitedQuota?: boolean;
+  shortBindingTtlMs?: number;
+  noRenewSpawn?: boolean;
+  renewIgnoresExhausted?: boolean;
+  rejectAllSignatures?: boolean;
+  omitChallengeHeaders?: boolean;
+  omitFireReceipt?: boolean;
+  omitDiscoveryAlias?: boolean;
+  allowEmptyRoute?: boolean;
+  hooksSkipConsume?: boolean;
+  ignoreLegacyPayTos?: boolean;
 };
 
 export async function checkGrantSandbox(
@@ -80,22 +95,32 @@ export async function checkGrantSandbox(
   const tx = txHash.toLowerCase();
 
   if (hp2) {
-    if (!route) return { ok: false, status: 403, reason: "grant-route-required", txHash: tx };
+    if (!route && !defects.allowEmptyRoute) {
+      return { ok: false, status: 403, reason: "grant-route-required", txHash: tx };
+    }
     if (!defects.allowStaleTs && Math.abs(now - hp2.ts * 1000) > HP2_MAX_SKEW_MS) {
       return { ok: false, status: 403, reason: "grant-stale", txHash: tx };
     }
     const signRoute = defects.wrongSigningRoute ?? route;
     const msgTx = defects.allowUppercaseTxInMessage ? hp2.txHash : tx;
     const message = hp2Message(msgTx, signRoute, hp2.ts);
-    const payers = await payer.payers(tx, payTo, usdcAtomic(watch.priceUsdc));
+    const minAtomic = usdcAtomic(watch.priceUsdc);
+    const payers = await payer.payers(tx, payTo, minAtomic);
     if (!payers.length) {
-      const paid = await payer.usdcPaid(tx, payTo, usdcAtomic(watch.priceUsdc));
+      const partial = await payer.usdcPaid(tx, payTo, BigInt(0));
+      if (partial !== null && partial > BigInt(0) && partial < minAtomic) {
+        return { ok: false, status: 403, reason: "insufficient-payment", txHash: tx };
+      }
+      const paid = await payer.usdcPaid(tx, payTo, minAtomic);
       return {
         ok: false,
         status: 403,
         reason: paid === null || paid <= BigInt(0) ? "grant-required" : "insufficient-payment",
         txHash: tx,
       };
+    }
+    if (defects.rejectAllSignatures) {
+      return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
     }
     let signed = false;
     for (const p of payers) {
@@ -122,12 +147,15 @@ export async function checkGrantSandbox(
     if (paid < min) {
       return { ok: false, status: 403, reason: "insufficient-payment", txHash: tx };
     }
+    const quota = defects.unlimitedQuota ? 10_000 : grantQuota(watch, paid);
+    const expiresAt =
+      defects.shortBindingTtlMs !== undefined ? now + defects.shortBindingTtlMs : grantExpiresAt(now, watch);
     proposal = {
       watchId: defects.skipWatchBinding ? "__mutant_unbound__" : watch.id,
-      quota: grantQuota(watch, paid),
+      quota,
       used: 0,
       boundAt: now,
-      expiresAt: grantExpiresAt(now, watch),
+      expiresAt,
       paidAtomic: paid.toString(),
     };
     if (defects.skipWatchBinding) proposal.watchId = watch.id;

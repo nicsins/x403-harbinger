@@ -30,6 +30,7 @@ export function createMockPaymentVerifier(
     async usdcPaid(tx, payTo, min) {
       const p = payments.get(tx.toLowerCase());
       if (!p || !matchesPayTo(p, payTo)) return null;
+      if (min === BigInt(0)) return p.amountAtomic;
       if (p.amountAtomic < min) return null;
       return p.amountAtomic;
     },
