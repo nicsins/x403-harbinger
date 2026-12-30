@@ -1,6 +1,27 @@
+Harbinger repository — MIT-covered paths
+=========================================
+
+This file applies only to the paths listed below. All other paths in this
+repository are covered by LICENSE-SERVICE unless explicitly listed here.
+
+Covered paths (MIT):
+
+- SPEC.md
+- spec/
+- docs/
+- examples/
+- test-vectors/
+- QA-CHECKLIST.md
+
+Client SDKs in this repository are the standalone example grant clients and
+helpers under `examples/` (including `harbinger-client.mjs`, `hp2-grant.mjs`,
+`hp2-grant.py`, and related example harness utilities).
+
+---
+
 MIT License
 
-Copyright (c) 2026 nicsins
+Copyright (c) 2026 nicsins, kwizzlesurp and Grokzilla (co-owners)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
