@@ -39,13 +39,7 @@ jobs:
         run: node test-vectors/verify.mjs
 
       - name: test:unit (full suite)
-        run: |
-          set -e
-          for f in tests/*.test.ts; do
-            echo "::group::$f"
-            node --import tsx --test "$f"
-            echo "::endgroup::"
-          done
+        run: npm run test:unit
 
       - name: test:examples
         run: npm run test:examples

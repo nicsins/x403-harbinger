@@ -35,7 +35,7 @@ let restore: () => void;
 let store: MemoryGrantStore;
 
 beforeEach(() => {
-  restore = withEnv({ VERCEL_ENV: "production", HP1_SUNSET: undefined });
+  restore = withEnv({ VERCEL_ENV: "production", HP1_SUNSET: "2099-01-01T00:00:00Z" });
   rpc = mockRpc({
     [TX]: {
       status: "0x1",
