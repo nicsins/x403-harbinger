@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { privateKeyToAccount } from "viem/accounts";
+import { findVector } from "../test-vectors/list-vectors.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -42,7 +43,7 @@ async function main() {
 
   if (args.vector) {
     const doc = JSON.parse(readFileSync(join(root, "test-vectors/signatures.json"), "utf8"));
-    const v = doc.vectors.find((x) => x.id === args.vector);
+    const v = findVector(doc, args.vector, "hp2");
     if (!v) throw new Error(`unknown vector ${args.vector}`);
     tx = v.txHash;
     route = v.route;

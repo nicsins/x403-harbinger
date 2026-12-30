@@ -50,7 +50,10 @@ def main() -> int:
 
     if args.vector:
         doc = json.loads((ROOT / "test-vectors/signatures.json").read_text(encoding="utf-8"))
-        vector = next((v for v in doc["vectors"] if v["id"] == args.vector), None)
+        vectors = doc.get("vectors")
+        if not vectors and "schemes" in doc:
+            vectors = doc["schemes"].get("hp2", {}).get("vectors", [])
+        vector = next((v for v in (vectors or []) if v["id"] == args.vector), None)
         if not vector:
             print(f"unknown vector: {args.vector}", file=sys.stderr)
             return 2

@@ -4,6 +4,7 @@
  */
 import { HP1_SUNSET_MS, HP2_MAX_SKEW_MS, HP2_NONCE_TTL_MS } from "../constants.js";
 import {
+  grantExpiresAt,
   grantQuota,
   hp2Message,
   parseHp2Grant,

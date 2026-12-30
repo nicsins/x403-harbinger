@@ -12,7 +12,8 @@ import {
 } from "../src/grant/hp2.ts";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
-const vectors = JSON.parse(readFileSync(join(repoRoot, "test-vectors/signatures.json"), "utf8"));
+const doc = JSON.parse(readFileSync(join(repoRoot, "test-vectors/signatures.json"), "utf8"));
+const hp2Vectors = doc.schemes?.hp2?.vectors ?? doc.vectors ?? [];
 
 describe("cross-check validator grant vs server lib/grant.ts", () => {
   test("hp2Message and canonicalRoute agree on all vectors", async () => {
@@ -26,7 +27,7 @@ describe("cross-check validator grant vs server lib/grant.ts", () => {
       console.log("skip cross-check: lib/grant (viem) not installed in this environment");
       return;
     }
-    for (const v of vectors.vectors) {
+    for (const v of hp2Vectors) {
       assert.equal(vHp2Message(v.txHash, v.route, v.ts), sHp2Message(v.txHash, v.route, v.ts));
       assert.equal(vHp2Message(v.txHash, `/api${v.route}`, v.ts), sHp2Message(v.txHash, `/api${v.route}`, v.ts));
       assert.equal(vRoute(`/api${v.route}`), sRoute(`/api${v.route}`));
@@ -58,7 +59,7 @@ describe("cross-check validator grant vs server lib/grant.ts", () => {
     } catch {
       return;
     }
-    const v = vectors.vectors[0]!;
+    const v = hp2Vectors[0]!;
     const wire = `hp2.${v.txHash}.${v.ts}.${v.signature}`;
     assert.deepEqual(vParse(wire), sParse(wire));
   });

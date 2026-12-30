@@ -31,6 +31,9 @@ jobs:
       - name: Install validate package
         working-directory: packages/x403-validate
         run: npm install
+      - name: validate package typecheck
+        working-directory: packages/x403-validate
+        run: npm run typecheck
       - name: x403-validate suite
         working-directory: packages/x403-validate
         run: npm run validate:all

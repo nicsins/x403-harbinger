@@ -24,6 +24,7 @@ export type GrantStore = {
     proposal?: GrantBinding,
   ) => Promise<{ ok: true; binding: GrantBinding } | { ok: false; reason: string; binding?: GrantBinding }>;
   coverUntil: (txHash: string, watchId: string, untilMs: number) => Promise<{ ok: boolean; binding?: GrantBinding }>;
+  patchBinding?: (txHash: string, patch: Partial<GrantBinding>) => Promise<void>;
 };
 
 export function createMemoryGrantStore(clock: { now: () => number }): GrantStore {
