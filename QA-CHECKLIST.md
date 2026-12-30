@@ -14,7 +14,7 @@ npm run typecheck
 
 **CI (GitHub Actions `CI` workflow):** `vectors-verify`, `typecheck`, `unit` (124 tests, no skips), `conformance` (strict live, unpaid). Install uses committed `package-lock.json` via `npm ci`.
 
-**Unit tests gated on live Base RPC (opt-in only):** `tests/live-receipt.test.ts` describe `Base receipts (live RPC)` runs only when `HARBINGER_LIVE_RECEIPTS=1`. Default/`CI=true` runs the fixture-backed describe (3 tests) with no network.
+**Unit tests gated on live Base RPC (opt-in only):** `tests/live-receipt-live.test.ts` (excluded from `test:unit`; run with `HARBINGER_LIVE_RECEIPTS=1`). Default/`CI=true` uses fixture RPC in `tests/live-receipt.test.ts` only.
 
 Example grants vs vectors: `tests/examples-grant.test.ts` (included in `test:unit`).
 

@@ -1,6 +1,5 @@
 /**
  * Base receipt parsing against canned RPC fixtures (no network).
- * Optional live check: HARBINGER_LIVE_RECEIPTS=1 uses public Base RPC (not run in CI).
  */
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -8,12 +7,11 @@ import { usdcPaidToPayTo, checkGrant, type GrantWatch } from "../lib/grant";
 import { MemoryGrantStore } from "../lib/grant-store";
 import { REAL_TX, MARKET_TX, FAKE_TX, mockRpc, defaultReceipts } from "./helpers";
 
-const liveRpc = process.env.HARBINGER_LIVE_RECEIPTS === "1";
 const W10: GrantWatch = { id: "w_btc_10_1h", priceUsdc: 0.22, billing: "per-ping" };
 const W5: GrantWatch = { id: "w_btc_5_1h", priceUsdc: 0.09, billing: "per-ping" };
 const OTP: GrantWatch = { id: "w_mail_otp", priceUsdc: 0.02, billing: "per-ping" };
 
-describe("Base receipts (fixture RPC)", { skip: liveRpc }, () => {
+describe("Base receipts (fixture RPC)", () => {
   let rpc: ReturnType<typeof mockRpc>;
   beforeEach(() => {
     rpc = mockRpc(defaultReceipts());
@@ -37,11 +35,5 @@ describe("Base receipts (fixture RPC)", { skip: liveRpc }, () => {
     assert.equal(!m.ok && m.reason, "insufficient-payment");
     const f = await go(FAKE_TX, W10);
     assert.equal(!f.ok && f.reason, "grant-required");
-  });
-});
-
-describe("Base receipts (live RPC)", { skip: !liveRpc }, () => {
-  test("real proof tx: 220000 atomic USDC to payTo", async () => {
-    assert.equal(await usdcPaidToPayTo(REAL_TX), BigInt(220000));
   });
 });
