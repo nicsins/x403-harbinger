@@ -38,6 +38,7 @@ function stripGrantCompat(grant) {
 function stripDiscCompat(d) {
   const o = structuredClone(d);
   delete o.citation;
+  delete o.spec;
   o.grant = stripGrantCompat(o.grant);
   return o;
 }
