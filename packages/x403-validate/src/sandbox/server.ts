@@ -264,7 +264,11 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
 
       if (immediateFire) {
         mon.fired = true;
-        await checkGrantSandbox(grantRaw, watchId, watch, route, clock.now(), store, payer, payTo, true, defects);
+        const burn = await store.redeem(g.txHash, watch!.id, clock.now(), true);
+        if (!burn.ok) {
+          const reason = burn.reason === "exhausted" ? "grant-exhausted" : "grant-required";
+          return json({ forbidden: reason }, 403, { [HEADERS.forbidden]: reason });
+        }
         const body = {
           status: "fired",
           consumed: true,
@@ -344,7 +348,13 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
       const hookId = `hook_${randomBytes(4).toString("hex")}`;
       hooks.set(hookId, { secret, callback: bodyJson.callbackUrl ?? "", watchId: watch!.id });
       if (req.headers.get("x-sandbox-hook-fire") === "1" && !defects.hooksSkipConsume) {
-        await checkGrantSandbox(grantRaw, watchId, watch, route, clock.now(), store, payer, payTo, true, defects);
+        const burn = await store.redeem(g.txHash, watch!.id, clock.now(), true);
+        if (!burn.ok) {
+          const reason = burn.reason === "exhausted" ? "grant-exhausted" : "grant-required";
+          return json({ forbidden: reason }, burn.reason === "exhausted" ? 403 : 403, {
+            [HEADERS.forbidden]: reason,
+          });
+        }
       }
       return json({ hookId, hookSecret: secret, route: "/v1/hooks" }, 200);
     }

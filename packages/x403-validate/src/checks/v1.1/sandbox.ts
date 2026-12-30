@@ -29,17 +29,20 @@ export const sandboxChecks: RegisteredCheck[] = [
           evidence: { summary: "sandbox-only" },
         };
       }
-      const origin = ctx.sandboxOrigin!;
-      const r = await fetch(`${origin}/v1/stream`, {
-        headers: { accept: "application/json", [HEADERS.watch]: "w_test_fast" },
+      let status = 0;
+      await withSandbox(ctx, async (sb) => {
+        const r = await fetch(`${sb.origin}/v1/stream`, {
+          headers: { accept: "application/json", [HEADERS.watch]: "w_test_fast" },
+        });
+        status = r.status;
       });
       return {
         id: "sandbox.flow.challenge",
         specSection: "§6",
         level: "MUST",
-        status: r.status === 403 ? "pass" : "fail",
+        status: status === 403 ? "pass" : "fail",
         run: "sandbox",
-        evidence: { summary: `challenge ${r.status}` },
+        evidence: { summary: `challenge ${status}` },
       };
     },
   },
