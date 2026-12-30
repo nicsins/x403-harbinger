@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
 import { hp2Message } from "../lib/grant";
+import { nowMs } from "../lib/clock";
 
 /** Pinned “now” for route/monitor tests: before hp1 sunset, stable deadlines. */
 export const TEST_CLOCK_MS = Date.parse("2026-10-21T23:00:00Z");
@@ -17,7 +18,7 @@ export function resetHp2Seq(): void {
 }
 
 export async function mintHp2Grant(txHash: string, route: string, ts?: number): Promise<string> {
-  const sec = ts ?? Math.floor(TEST_CLOCK_MS / 1000) + hp2Seq++;
+  const sec = ts ?? Math.floor(nowMs() / 1000) + hp2Seq++;
   const sig = await testGrantAccount.signMessage({ message: hp2Message(txHash, route, sec) });
   return `hp2.${txHash}.${sec}.${sig}`;
 }

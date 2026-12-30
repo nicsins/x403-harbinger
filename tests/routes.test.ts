@@ -38,17 +38,23 @@ const HOOK_URL = "https://example.com/harbinger-hook";
 
 let rpc: ReturnType<typeof mockRpc>;
 let restoreEnv: () => void;
+let restoreDateNow: () => void;
 beforeEach(() => {
   // Production semantics, with the in-memory store explicitly opted in for tests.
   restoreEnv = withEnv({ VERCEL_ENV: "production", GRANT_STORE: "memory" });
   resetSharedStore();
   resetHp2Seq();
+  setClockForTests(() => TEST_CLOCK_MS);
+  const realDateNow = Date.now;
+  Date.now = () => TEST_CLOCK_MS;
+  restoreDateNow = () => {
+    Date.now = realDateNow;
+  };
   rpc = mockRpc(receiptsForTestPayer());
   // Stream and hooks use the real-move path. AgentMail send stays paused.
   PAID_NOTIFY.stream = true;
   PAID_NOTIFY.hooks = true;
   PAID_NOTIFY.agentmail = false;
-  setClockForTests(() => TEST_CLOCK_MS);
   setInstrumentQuoteFetcherForTests(async (ids, now) =>
     ids.map((id) => ({
       instrumentId: id,
@@ -68,6 +74,7 @@ afterEach(() => {
   PAID_NOTIFY.agentmail = false;
   setInstrumentQuoteFetcherForTests(null);
   setClockForTests(null);
+  restoreDateNow?.();
   rpc.restore();
   restoreEnv();
   resetSharedStore();

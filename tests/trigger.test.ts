@@ -199,12 +199,18 @@ describe("trigger math", () => {
 
 describe("paid stream and hooks", () => {
   let restoreEnv: () => void;
+  let restoreDateNow: () => void;
   let rpc: ReturnType<typeof mockRpc>;
   beforeEach(() => {
     now = T0;
     grantSeq = 0;
     for (const k of Object.keys(book)) delete book[k];
     setClockForTests(() => now);
+    const realDateNow = Date.now;
+    Date.now = () => now;
+    restoreDateNow = () => {
+      Date.now = realDateNow;
+    };
     installQuotes();
     setDnsLookupForTests(async () => ["93.184.216.34"]);
     restoreEnv = withEnv({ VERCEL_ENV: "production", GRANT_STORE: "memory", CRON_SECRET: "cron-test-secret" });
@@ -219,6 +225,7 @@ describe("paid stream and hooks", () => {
     restoreEnv();
     resetSharedStore();
     setClockForTests(null);
+    restoreDateNow?.();
     setInstrumentQuoteFetcherForTests(null);
     setDnsLookupForTests(null);
     PAID_NOTIFY.stream = true;
