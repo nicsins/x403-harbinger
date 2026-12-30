@@ -80,14 +80,17 @@ Dry-run (no chain):
 
 The publisher also credits **legacy** `payTo` addresses for old receipts only (see SPEC §4); new payments **MUST** use current discovery `payTo`.
 
-## 5. EIP-191 signing (hp2)
+## 5. EIP-191 signing (hp2.1)
 
-Canonical UTF-8 message (`route` is the request pathname without a leading `/api` prefix):
+Production grants **MUST** include the watch id in the signed message. Legacy **hp2** (no watch line) is still accepted during transition; new clients MUST use hp2.1.
+
+Canonical UTF-8 message (`route` is the request pathname without a leading `/api` prefix; `watch` must match `X-Harbinger-Watch`):
 
 ```text
-X403-HP-2 grant
+X403-HP-2.1 grant
 tx: <txHash lowercase>
 route: <canonical path>
+watch: <watchId>
 ts: <unixSeconds>
 ```
 
@@ -103,17 +106,18 @@ ts: <unixSeconds>
 0x19 + "Ethereum Signed Message:\n" + len(message) + message_utf8
 ```
 
-Fixed test vector `stream-basic` (`ts = 1700000000`) is in `test-vectors/signatures.json`. Offline check:
+Fixed test vectors are in `test-vectors/signatures.json` (`hp2.1` and legacy `hp2` schemes). Offline check:
 
 ```bash
 node examples/hp2-grant.mjs --vector stream-basic
+node examples/hp2-grant.mjs --vector stream-watch-btc10
 python3 examples/hp2-grant.py --vector stream-basic   # pip install 'eth-account==0.14.0'
 ```
 
 Grant header:
 
 ```text
-hp2.<txHash>.<ts>.<0x-prefixed-signature>
+hp2.1.<txHash>.<ts>.<0x-prefixed-signature>
 ```
 
 EOA signatures are 65 bytes (130 hex chars after `0x`). ERC-1271 / ERC-6492 smart-wallet signatures may be longer (up to 4096 bytes in the wire form).
@@ -124,10 +128,11 @@ EOA signatures are 65 bytes (130 hex chars after `0x`). ERC-1271 / ERC-6492 smar
 import { privateKeyToAccount } from "viem/accounts";
 
 const route = "/v1/stream";
+const watchId = "w_btc_10_1h";
 const ts = Math.floor(Date.now() / 1000);
-const message = `X403-HP-2 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nts: ${ts}`;
+const message = `X403-HP-2.1 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nwatch: ${watchId}\nts: ${ts}`;
 const sig = await payer.signMessage({ message });
-const grant = `hp2.${txHash}.${ts}.${sig}`;
+const grant = `hp2.1.${txHash}.${ts}.${sig}`;
 ```
 
 ### Python (eth_account 0.14) — `examples/hp2-grant.py`
@@ -137,22 +142,25 @@ from eth_account import Account
 from eth_account.messages import encode_defunct
 
 message = (
-    f"X403-HP-2 grant\n"
+    f"X403-HP-2.1 grant\n"
     f"tx: {tx_hash.lower()}\n"
     f"route: /v1/stream\n"
+    f"watch: {watch_id}\n"
     f"ts: {ts}"
 )
 signed = Account.sign_message(encode_defunct(text=message), private_key=private_key)
-sig = signed.signature.to_0x_hex()  # required 0x prefix for HP2_GRANT_RE
-grant = f"hp2.{tx_hash}.{ts}.{sig}"
+sig = signed.signature.to_0x_hex()
+grant = f"hp2.1.{tx_hash}.{ts}.{sig}"
 ```
+
+Legacy hp2 (transition only): omit the `watch:` line and use the `hp2.` wire prefix; see `signatures.json` scheme `hp2`.
 
 ## 6. Open monitor (stream)
 
 Watch id: header `X-Harbinger-Watch` **or** query `?watch=` on `GET /v1/stream` / `GET /v1/hooks`.
 
 ```bash
-GRANT="hp2...."
+GRANT="hp2.1...."
 curl -sS -D - -o /tmp/open.json \
   -H "Accept: application/json" \
   -H "X-Harbinger-Watch: $WATCH" \
@@ -166,7 +174,7 @@ With `Accept: text/event-stream`, the edge returns **`200`** and one SSE event (
 
 ## 7. Poll and renew
 
-Each poll needs a **new** hp2 signature (same tx, same **route**, new `ts`).
+Each poll needs a **new** hp2.1 signature (same tx, watch, and **route**, new `ts`).
 
 ```bash
 MON=$(jq -r .monitorId /tmp/open.json)
@@ -258,4 +266,11 @@ Each successful `POST /v1/patrol` **consumes one** prepaid unit (same binding as
 ```bash
 node examples/harbinger-client.mjs
 node examples/harbinger-client.mjs --live-pay --private-key 0x... --tx-hash 0x...
+```
+
+**Examples harness (CI + local):**
+
+```bash
+npm run test:examples          # vectors + doc snippets vs lib/grant.ts + stubbed acceptance
+npm run test:examples:live     # unpaid 403 flow against HARBINGER_LIVE_ORIGIN (preview or prod)
 ```

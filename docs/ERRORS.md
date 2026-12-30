@@ -6,12 +6,12 @@ All Harbinger JSON bodies use `application/vnd.x403.harbinger+json` unless noted
 
 | `X-Harbinger-Forbidden` / `forbidden` | Cause | Example body fragment | Client fix |
 |---|---|---|---|
-| `grant-required` | Missing grant, malformed token, failed tx/receipt, demo disabled, or hp1 without receipt | `"forbidden": "grant-required"` | Present valid hp2; ensure tx succeeded and USDC reached `payTo` from discovery |
-| `grant-stale` | hp2 `ts` outside ±300 s | `"forbidden": "grant-stale"` | Sign again with current `unixSeconds` |
+| `grant-required` | Missing grant, malformed token, failed tx/receipt, demo disabled, or hp1 without receipt | `"forbidden": "grant-required"` | Present valid hp2.1 (or legacy hp2); ensure tx succeeded and USDC reached `payTo` from discovery |
+| `grant-stale` | hp2 / hp2.1 `ts` outside ±300 s | `"forbidden": "grant-stale"` | Sign again with current `unixSeconds` |
 | `grant-bad-signature` | Signature not from a paying address for this tx/route | `"forbidden": "grant-bad-signature"` | Sign §5.2 message with payer key; check `route` matches request path |
 | `grant-replayed` | Same `tx:signature` reused | `"forbidden": "grant-replayed"` | Mint fresh `ts` + signature for same tx |
 | `grant-route-required` | hp2 check without request route (internal/tests) | `"forbidden": "grant-route-required"` | Server bug if seen on edge; clients always hit real routes |
-| `grant-hp1-deprecated` | hp1 after sunset | `"forbidden": "grant-hp1-deprecated"` | Upgrade to hp2 |
+| `grant-hp1-deprecated` | hp1 after sunset | `"forbidden": "grant-hp1-deprecated"` | Upgrade to hp2.1 |
 | `insufficient-payment` | USDC to `payTo` below watch price | `"forbidden": "insufficient-payment"` | Pay at least `priceUsdc` |
 | `grant-bound-to-other-watch` | Tx already bound to different watch | `"forbidden": "grant-bound-to-other-watch"` | Use a new tx or the bound watch id |
 | `grant-expired` | Binding past `expiresAt` | `"forbidden": "grant-expired"` | Pay again; old tx cannot re-bind |
@@ -78,6 +78,6 @@ Content-Type: application/vnd.x403.harbinger+json
   "payTo": "0x…",
   "asset": "USDC",
   "network": "eip155:8453",
-  "grant": { "scheme": "hp2", … }
+  "grant": { "scheme": "hp2.1", … }
 }
 ```

@@ -57,6 +57,12 @@ export interface GrantStore {
   coverUntil(txHash: string, watchId: string, untilMs: number): Promise<RedeemResult>;
   /** Set-if-absent with TTL. true = first claim (fresh), false = already seen (replay). */
   claimNonce(key: string, ttlMs: number): Promise<boolean>;
+  /** True when this tx hash was already accepted on the watch-less crawl path. */
+  hasCrawlTx(txHash: string): Promise<boolean>;
+  /** Remember a tx after crawl-path payment verification (SET without TTL). */
+  markCrawlTx(txHash: string): Promise<void>;
+  /** Bump hp2 (legacy) usage counter for retirement telemetry. */
+  incrHp2LegacyUse(): Promise<number>;
 }
 
 /** Pure check shared by the memory store and tests (mirrors the Lua script). */
@@ -115,6 +121,9 @@ export class MemoryGrantStore implements GrantStore {
   }
 
   private readonly nonces = new Map<string, number>();
+  private readonly crawlTx = new Set<string>();
+  private hp2LegacyUses = 0;
+
   async claimNonce(key: string, ttlMs: number, now = Date.now()): Promise<boolean> {
     const k = key.toLowerCase();
     const exp = this.nonces.get(k);
@@ -122,6 +131,18 @@ export class MemoryGrantStore implements GrantStore {
     this.nonces.set(k, now + ttlMs);
     if (this.nonces.size > 10000) for (const [nk, e] of this.nonces) if (e <= now) this.nonces.delete(nk);
     return true;
+  }
+
+  async hasCrawlTx(txHash: string): Promise<boolean> {
+    return this.crawlTx.has(txHash.toLowerCase());
+  }
+
+  async markCrawlTx(txHash: string): Promise<void> {
+    this.crawlTx.add(txHash.toLowerCase());
+  }
+
+  async incrHp2LegacyUse(): Promise<number> {
+    return ++this.hp2LegacyUses;
   }
 }
 
@@ -172,6 +193,8 @@ return cjson.encode({ok=true, binding=b})
 
 export const GRANT_KEY_PREFIX = "harbinger:grant:";
 export const NONCE_KEY_PREFIX = "harbinger:hp2nonce:";
+export const CRAWL_TX_KEY_PREFIX = "harbinger:crawltx:";
+export const HP2_LEGACY_COUNTER_KEY = "harbinger:metrics:hp2_legacy_uses";
 
 /** Upstash Redis REST command. Shared by the grant store and the monitor store. */
 export async function upstashRest(url: string, token: string, args: (string | number)[]): Promise<unknown> {
@@ -213,6 +236,20 @@ export class UpstashGrantStore implements GrantStore {
   async claimNonce(key: string, ttlMs: number): Promise<boolean> {
     const r = await this.cmd(["SET", NONCE_KEY_PREFIX + key.toLowerCase(), "1", "NX", "PX", Math.max(1, Math.round(ttlMs))]);
     return r === "OK";
+  }
+
+  async hasCrawlTx(txHash: string): Promise<boolean> {
+    const raw = await this.cmd(["GET", CRAWL_TX_KEY_PREFIX + txHash.toLowerCase()]);
+    return raw === "1";
+  }
+
+  async markCrawlTx(txHash: string): Promise<void> {
+    await this.cmd(["SET", CRAWL_TX_KEY_PREFIX + txHash.toLowerCase(), "1"]);
+  }
+
+  async incrHp2LegacyUse(): Promise<number> {
+    const n = await this.cmd(["INCR", HP2_LEGACY_COUNTER_KEY]);
+    return typeof n === "number" ? n : Number(n);
   }
 
   async get(txHash: string): Promise<GrantBinding | null> {

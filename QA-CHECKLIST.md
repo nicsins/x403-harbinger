@@ -39,7 +39,7 @@ Example grants vs vectors: `tests/examples-grant.test.ts` (included in `test:uni
 |17 | Webhook sig `sha256=` HMAC | `lib/hook-delivery.ts` + `lib/notify-run.ts` deliverOne |
 |18 | EIP-191 hp2 matches `test-vectors/signatures.json` | `messageBytesHex` |
 |19 | Production 503 without Redis (fail closed) | Code `grantStoreFromEnv`; do not disable prod Redis |
-|20 | SPEC §5 watch **not** in signed message | Code `hp2Message` in `lib/grant.ts` |
+|20 | hp2.1: watch **in** signed message (`hp21Message`); legacy hp2 omits watch | `lib/grant.ts` |
 |21 | Discovery citation still says HP-1 (known drift) | Discovery `.citation` — **follow-up**, not this PR |
 |22 | Unused credit forfeited after expiry | Code `grant-store` never deletes binding |
 

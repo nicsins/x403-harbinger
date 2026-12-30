@@ -274,6 +274,9 @@ describe("store selection + failure", () => {
       redeem: async () => { throw new Error("down"); },
       claimNonce: async () => { throw new Error("down"); },
       coverUntil: async () => { throw new Error("down"); },
+      hasCrawlTx: async () => { throw new Error("down"); },
+      markCrawlTx: async () => { throw new Error("down"); },
+      incrHp2LegacyUse: async () => { throw new Error("down"); },
     };
     const grant = await mintHp2Grant(REAL_TX, "/v1/stream", Math.floor(T0 / 1000));
     const r = await checkGrant(grant, W10.id, W10, {

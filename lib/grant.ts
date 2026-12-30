@@ -57,7 +57,14 @@ export function allowDemoGrant(): boolean {
 }
 
 const TX_GRANT_RE = /^hp1\.(0x[a-fA-F0-9]{64})$/i;
-const HP2_GRANT_RE = /^hp2\.(0x[a-fA-F0-9]{64})\.(\d{1,12})\.(0x(?:[a-fA-F0-9]{2}){65,4096})$/i;
+const SIG_PART = "(?:0x)?(?:[a-fA-F0-9]{2}){65,4096}";
+const HP2_GRANT_RE = new RegExp(`^hp2\\.(0x[a-fA-F0-9]{64})\\.(\\d{1,12})\\.(${SIG_PART})$`, "i");
+const HP21_GRANT_RE = new RegExp(`^hp2\\.1\\.(0x[a-fA-F0-9]{64})\\.(\\d{1,12})\\.(${SIG_PART})$`, "i");
+
+function normalizeGrantSig(sig: string): `0x${string}` {
+  const s = sig.trim();
+  return (s.startsWith("0x") ? s : `0x${s}`).toLowerCase() as `0x${string}`;
+}
 
 /** Max age (and max future skew) of an hp2 timestamp. */
 export const HP2_MAX_SKEW_MS = 5 * 60 * 1000;
@@ -72,11 +79,32 @@ export function hp1Sunset(env: Record<string, string | undefined> = process.env)
 }
 
 export type Hp2Grant = { txHash: string; ts: number; signature: `0x${string}` };
+export type Hp21Grant = Hp2Grant & { scheme: "hp2.1" };
+export type SignedGrant = (Hp2Grant & { scheme: "hp2" }) | Hp21Grant;
+
+export function parseHp21Grant(raw: string): Hp21Grant | null {
+  const m = HP21_GRANT_RE.exec(raw.trim());
+  if (!m) return null;
+  return {
+    scheme: "hp2.1",
+    txHash: m[1]!.toLowerCase(),
+    ts: Number(m[2]),
+    signature: normalizeGrantSig(m[3]!),
+  };
+}
 
 export function parseHp2Grant(raw: string): Hp2Grant | null {
   const m = HP2_GRANT_RE.exec(raw.trim());
   if (!m) return null;
-  return { txHash: m[1]!.toLowerCase(), ts: Number(m[2]), signature: m[3]!.toLowerCase() as `0x${string}` };
+  return { txHash: m[1]!.toLowerCase(), ts: Number(m[2]), signature: normalizeGrantSig(m[3]!) };
+}
+
+/** Parse hp2.1 (preferred) or hp2 (legacy transition). */
+export function parseSignedGrant(raw: string): SignedGrant | null {
+  const h21 = parseHp21Grant(raw);
+  if (h21) return h21;
+  const h2 = parseHp2Grant(raw);
+  return h2 ? { ...h2, scheme: "hp2" } : null;
 }
 
 /** Canonical route: request pathname with the internal /api prefix stripped (/api/v1/stream -> /v1/stream). */
@@ -96,8 +124,30 @@ export function hp2Message(txHash: string, route: string, ts: number): string {
   return `X403-HP-2 grant\ntx: ${txHash.toLowerCase()}\nroute: ${canonicalRoute(route)}\nts: ${ts}`;
 }
 
-/** Legacy crawl-path cache (watch-less isValidGrant only). Process-local. */
-const seenTxGrants = new Map<string, number>();
+/** hp2.1 signs the watch id so a grant cannot be redirected before first bind. */
+export function hp21Message(txHash: string, route: string, watchId: string, ts: number): string {
+  return `X403-HP-2.1 grant\ntx: ${txHash.toLowerCase()}\nroute: ${canonicalRoute(route)}\nwatch: ${watchId}\nts: ${ts}`;
+}
+
+function logHp2LegacyUse(txHash: string, watchId: string, count: number): void {
+  console.log(
+    JSON.stringify({
+      event: "harbinger.grant.hp2_legacy",
+      txPrefix: txHash.slice(0, 10),
+      watchId,
+      legacyUseCount: count,
+    }),
+  );
+}
+
+async function recordHp2LegacyUse(store: GrantStore, txHash: string, watchId: string): Promise<void> {
+  try {
+    const n = await store.incrHp2LegacyUse();
+    logHp2LegacyUse(txHash, watchId, n);
+  } catch {
+    logHp2LegacyUse(txHash, watchId, -1);
+  }
+}
 
 export type GrantOpts = {
   /** Minimum USDC (human units). Defaults to MIN_GRANT_USDC. */
@@ -108,7 +158,7 @@ export type GrantOpts = {
 export function parseTxGrant(raw: string): string | null {
   const m = TX_GRANT_RE.exec(raw.trim());
   if (m) return m[1]!.toLowerCase();
-  return parseHp2Grant(raw)?.txHash ?? null;
+  return parseHp21Grant(raw)?.txHash ?? parseHp2Grant(raw)?.txHash ?? null;
 }
 
 function addrEq(a: string, b: string): boolean {
@@ -241,25 +291,34 @@ export async function verifyBaseUsdcGrant(txHash: string, minUsdc: number): Prom
  * (/v1/watches, /v1/index with X-Harbinger-Crawl: 1). Does not bind or consume.
  * Watch-bound paths (stream, hooks, patrol, agentmail send) must use checkGrant.
  */
+export type IsValidGrantOpts = GrantOpts & {
+  /** Override for tests. Default: grantStoreFromEnv(). */
+  store?: GrantStore | null;
+};
+
 export async function isValidGrant(
   raw: string | null | undefined,
-  opts?: GrantOpts,
+  opts?: IsValidGrantOpts,
 ): Promise<boolean> {
   if (!raw) return false;
   const g = raw.trim();
   if (g === DEMO_GRANT) return allowDemoGrant();
 
-  const hp2 = parseHp2Grant(g);
+  const signed = parseSignedGrant(g);
   const txHash = parseTxGrant(g);
   if (!txHash) return false;
-  if (!hp2 && Date.now() >= hp1Sunset()) return false;
-  if (hp2 && Math.abs(Date.now() - hp2.ts * 1000) > HP2_MAX_SKEW_MS) return false;
+  if (!signed && Date.now() >= hp1Sunset()) return false;
+  if (signed && Math.abs(Date.now() - signed.ts * 1000) > HP2_MAX_SKEW_MS) return false;
+
+  const store = opts?.store === undefined ? grantStoreFromEnv() : opts.store;
+  const env = process.env;
+  if (!store && env.VERCEL_ENV === "production" && env.GRANT_STORE !== "memory") return false;
 
   const minUsdc = opts?.minUsdc ?? MIN_GRANT_USDC;
-  if (seenTxGrants.has(txHash)) return true;
+  if (store && (await store.hasCrawlTx(txHash))) return true;
 
   const ok = await verifyBaseUsdcGrant(txHash, minUsdc);
-  if (ok) seenTxGrants.set(txHash, Date.now());
+  if (ok && store) await store.markCrawlTx(txHash);
   return ok;
 }
 
@@ -340,7 +399,7 @@ export async function checkGrant(
 
   const isDemo = g === DEMO_GRANT;
   if (isDemo && !allowDemoGrant()) return deny(403, "grant-required");
-  const hp2 = isDemo ? null : parseHp2Grant(g);
+  const signedGrant = isDemo ? null : parseSignedGrant(g);
   const txHash = isDemo ? null : parseTxGrant(g);
   if (!isDemo && !txHash) return deny(403, "grant-required");
 
@@ -355,11 +414,11 @@ export async function checkGrant(
   const now = opts.now ?? Date.now();
 
   if (!opts.internal) {
-    if (!hp2 && now >= hp1Sunset()) return deny(403, "grant-hp1-deprecated", { txHash: tx });
-    if (hp2) {
+    if (!signedGrant && now >= hp1Sunset()) return deny(403, "grant-hp1-deprecated", { txHash: tx });
+    if (signedGrant) {
       if (!opts.route) return deny(403, "grant-route-required", { txHash: tx });
       // Cheap checks first: no RPC is spent on a stale or future-dated grant.
-      if (Math.abs(now - hp2.ts * 1000) > HP2_MAX_SKEW_MS) return deny(403, "grant-stale", { txHash: tx });
+      if (Math.abs(now - signedGrant.ts * 1000) > HP2_MAX_SKEW_MS) return deny(403, "grant-stale", { txHash: tx });
     }
   }
 
@@ -367,7 +426,7 @@ export async function checkGrant(
     let existing = await store.get(tx);
     let proposal: GrantBinding | undefined;
     let receipt: RpcReceipt | null | undefined;
-    if (hp2 && !opts.internal) {
+    if (signedGrant && !opts.internal) {
       receipt = await fetchReceipt(tx);
       const payers = payersInReceipt(receipt ?? null, usdcAtomic(watch.priceUsdc));
       if (payers.length === 0) {
@@ -376,17 +435,27 @@ export async function checkGrant(
         if (paid === null || paid <= BigInt(0)) return deny(403, "grant-required", { txHash: tx });
         return deny(403, "insufficient-payment", { txHash: tx });
       }
-      const message = hp2Message(tx, opts.route!, hp2.ts);
-      let signed = false;
+      const message =
+        signedGrant.scheme === "hp2.1"
+          ? hp21Message(tx, opts.route!, watch.id, signedGrant.ts)
+          : hp2Message(tx, opts.route!, signedGrant.ts);
+      let sigOk = false;
       for (const payer of payers) {
-        if (await verifyHp2Signature(payer, message, hp2.signature)) {
-          signed = true;
+        if (await verifyHp2Signature(payer, message, signedGrant.signature)) {
+          sigOk = true;
           break;
         }
       }
-      if (!signed) return deny(403, "grant-bad-signature", { txHash: tx });
-      // One request per signed header: a captured hp2 header cannot be replayed.
-      const fresh = await store.claimNonce(`${tx}:${hp2.signature}`, HP2_NONCE_TTL_MS);
+      if (!sigOk) return deny(403, "grant-bad-signature", { txHash: tx });
+      if (signedGrant.scheme === "hp2") {
+        await recordHp2LegacyUse(store, tx, watch.id);
+        // Legacy hp2: never allow a bound grant to be presented on a different watch.
+        if (existing && existing.watchId !== watch.id) {
+          return deny(403, "grant-bound-to-other-watch", { txHash: tx, binding: existing });
+        }
+      }
+      // One request per signed header: a captured grant header cannot be replayed.
+      const fresh = await store.claimNonce(`${tx}:${signedGrant.signature}`, HP2_NONCE_TTL_MS);
       if (!fresh) return deny(403, "grant-replayed", { txHash: tx });
     }
     if (!existing) {
@@ -437,16 +506,24 @@ export async function coverGrantForMonitor(
 
 export function grantAdvert(header: string) {
   return {
-    scheme: "hp2",
+    scheme: "hp2.1",
     document: "X403-HP-2",
-    form: "hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>",
+    form: "hp2.1.<BaseTxHash>.<unixSeconds>.<eip191Signature>",
     header,
     signature: {
       type: "EIP-191 personal_sign",
       signer: "the payer: `from` of the USDC Transfer to payTo that meets the price (not tx.from). EOA, ERC-1271 and ERC-6492 signatures accepted",
-      message: "X403-HP-2 grant\\ntx: <txHash lowercase>\\nroute: <request path, e.g. /v1/stream>\\nts: <unixSeconds>",
+      message:
+        "X403-HP-2.1 grant\\ntx: <txHash lowercase>\\nroute: <request path, e.g. /v1/stream>\\nwatch: <X-Harbinger-Watch>\\nts: <unixSeconds>",
       maxSkewSeconds: HP2_MAX_SKEW_MS / 1000,
       singleUse: "each signed header is accepted once",
+    },
+    legacy: {
+      scheme: "hp2",
+      form: "hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>",
+      message:
+        "X403-HP-2 grant\\ntx: <txHash lowercase>\\nroute: <request path>\\nts: <unixSeconds>",
+      note: "Accepted during transition; watch is not in the signed message — bind on first redemption only. New clients MUST use hp2.1.",
     },
     deprecated: {
       scheme: "hp1",

@@ -52,7 +52,7 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
     assert.equal(d.protocol, "x403-HARBINGER/1.0");
     assert.match(String(d.payTo), /^0x[0-9a-fA-F]{40}$/);
     const grant = d.grant as Record<string, unknown>;
-    assert.equal(grant.scheme, "hp2");
+    assert.equal(grant.scheme, "hp2.1");
     assert.equal(String(grant.usdc).toLowerCase(), USDC.toLowerCase());
     assert.equal(String(grant.payTo).toLowerCase(), String(d.payTo).toLowerCase());
     const sig = grant.signature as Record<string, unknown>;

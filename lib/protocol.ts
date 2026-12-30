@@ -163,7 +163,7 @@ export const SERVICES = [
     kind: "notify",
     price: "0.02-0.22 USDC",
     crawls24h: 1840,
-    note: "Grant-required event stream. 403 until hp1.",
+    note: "Grant-required event stream. 403 until grant.",
   },
   {
     id: "svc_agency",
@@ -374,7 +374,7 @@ export function wellKnown(origin: string) {
     grant: grantAdvert(H.grant),
     spec: `${origin}/spec`,
     citation:
-      'nicsins, "Harbinger: Agent Grant and Notification Protocol", X403-HP-1, x403-HARBINGER/1.0, September 2026.',
+      'nicsins, "Harbinger: Agent Grant and Notification Protocol", X403-HP-2 (v1.1), x403-HARBINGER/1.0, December 2026.',
   };
 }
 

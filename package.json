@@ -10,6 +10,10 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "test:unit": "node scripts/run-unit-tests.mjs",
     "test:conformance": "node scripts/run-conformance.mjs",
+    "test:examples": "node test-vectors/verify.mjs && HARBINGER_SKIP_LIVE=1 node --import tsx --test tests/examples-harness.test.ts",
+    "test:examples:live": "node examples/harness-live.mjs",
+    "test:diff-unpaid": "node examples/harness-diff-unpaid.mjs",
+    "test:security-regression": "node scripts/prove-security-regression.mjs",
     "vectors:generate": "node test-vectors/generate.mjs",
     "vectors:verify": "node test-vectors/verify.mjs",
     "typecheck": "tsc --noEmit -p ."
