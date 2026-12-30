@@ -14,7 +14,13 @@ import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({
   options: {
-    origin: { type: "string", default: "https://www.x403-harbinger.com" },
+    origin: {
+      type: "string",
+      default:
+        process.env.HARBINGER_ORIGIN?.replace(/\/$/, "") ||
+        process.env.ORIGIN?.replace(/\/$/, "") ||
+        "https://www.x403-harbinger.com",
+    },
     watch: { type: "string", default: "w_btc_10_1h" },
     "live-pay": { type: "boolean", default: false },
     "legacy-hp2": { type: "boolean", default: false },

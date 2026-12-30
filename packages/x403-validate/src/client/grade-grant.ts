@@ -5,14 +5,19 @@
 import { HP2_MAX_SKEW_MS, USDC_BASE } from "../constants.js";
 import { canonicalRoute, hp2Message, parseHp2Grant } from "../grant/hp2.js";
 import { hp21Message, parseHp21Grant } from "../grant/hp21.js";
+import { recoverSignerAddress } from "../grant/crypto.js";
 import type { CheckResult } from "../checks/types.js";
 
 export type GrantGradeInput = {
   grant: string;
   requestRoute: string;
+  /** Watch id on the HTTP request (required for hp2.1 route/signer verification). */
+  watchId?: string;
   discoveryPayTo: string;
   challengePayTo?: string;
   expectedHookRoute?: string;
+  /** Expected USDC payer (`from`) registered for the grant tx in the sandbox. */
+  expectedPayer?: string;
   nowMs: number;
   seenNonceKeys: Set<string>;
 };
@@ -47,18 +52,30 @@ export function gradeGrantHeader(input: GrantGradeInput): CheckResult[] {
     return results;
   }
 
+  const requestRoute = canonicalRoute(input.requestRoute);
+  const watchId = (input.watchId ?? "").trim();
   const msg = hp21
-    ? hp21Message(hp21.txHash, input.requestRoute, "w_btc_10_1h", hp21.ts)
-    : hp2Message(hp2!.txHash, input.requestRoute, hp2!.ts);
-  const routeInMsg = msg.match(/route: (.+)/)?.[1];
+    ? hp21Message(signed.txHash, requestRoute, watchId, signed.ts)
+    : hp2Message(signed.txHash, requestRoute, signed.ts);
+  const recovered = recoverSignerAddress(msg, signed.signature);
+  const expectedPayer = input.expectedPayer?.toLowerCase();
+  let routeOk =
+    !!recovered &&
+    !!expectedPayer &&
+    recovered === expectedPayer &&
+    (!hp21 || watchId.length > 0);
+  if (hp21 && !watchId.length) routeOk = false;
+
   results.push({
     id: "client.grant.signing-route",
     specSection: "§5.2",
     level: "MUST",
-    status: routeInMsg === canonicalRoute(input.requestRoute) ? "pass" : "fail",
+    status: routeOk ? "pass" : "fail",
     run: "sandbox",
-    reasonCode: routeInMsg === canonicalRoute(input.requestRoute) ? undefined : "grant-route-required",
-    evidence: { summary: `signed route ${routeInMsg}` },
+    reasonCode: routeOk ? undefined : "grant-route-required",
+    evidence: {
+      summary: `request route ${requestRoute} watch=${watchId || "(missing)"} recovered=${recovered ?? "none"} expected=${expectedPayer ?? "none"}`,
+    },
   });
 
   const wireTx = raw.match(/^hp2(?:\.1)?\.(0x[a-fA-F0-9]{64})\./i)?.[1];
@@ -142,7 +159,7 @@ export function gradeGrantHeader(input: GrantGradeInput): CheckResult[] {
     specSection: "§5 (hp2.1)",
     level: "MUST",
     status: hp21
-      ? msg.includes("watch:") && msg.includes("X403-HP-2.1 grant")
+      ? msg.includes("watch:") && msg.includes("X403-HP-2.1 grant") && watchId.length > 0
         ? "pass"
         : "fail"
       : "n/a",

@@ -47,7 +47,15 @@ async function main() {
 
   const clientReport = await runClientMode({
     specVersion: "1.1",
-    command: ["node", join(repoRoot, "examples/harbinger-client.mjs"), "--origin", sb.origin, "--watch", "w_test_fast", "--tx-hash", tx],
+    command: [
+      "node",
+      join(repoRoot, "examples/harbinger-client.mjs"),
+      "--origin",
+      sb.origin,
+      "--watch",
+      "w_test_fast",
+      "--live-pay",
+    ],
   });
   writeFileSync(join(reportsDir, "harbinger-client.mjs.json"), JSON.stringify(clientReport, null, 2));
 
@@ -67,7 +75,7 @@ async function main() {
   try {
     const pyReport = await runClientMode({
       specVersion: "1.1",
-      command: ["python3", join(repoRoot, "examples/hp2-grant.py"), "--vector", "stream-basic"],
+      command: [process.execPath, join(pkgRoot, "tests/fixtures/redeem-stream-hp21.mjs")],
     });
     writeFileSync(join(reportsDir, "hp2-grant.py.json"), JSON.stringify(pyReport, null, 2));
   } catch (e) {

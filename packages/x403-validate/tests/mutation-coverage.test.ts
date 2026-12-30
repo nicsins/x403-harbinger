@@ -63,7 +63,9 @@ describe("mutation self-test", () => {
           for (const r of gradeGrantHeader({
             grant: staleGrant,
             requestRoute: "/v1/stream",
+            watchId: "w_btc_10_1h",
             discoveryPayTo: "0xdead",
+            expectedPayer: keys.address,
             nowMs: Date.now(),
             seenNonceKeys: new Set(),
           })) {
@@ -75,7 +77,9 @@ describe("mutation self-test", () => {
           for (const r of gradeGrantHeader({
             grant: wrongRouteGrant,
             requestRoute: "/v1/stream",
+            watchId: "w_btc_10_1h",
             discoveryPayTo: "0xdead",
+            expectedPayer: keys.address,
             nowMs: Date.now(),
             seenNonceKeys: new Set(),
           })) {

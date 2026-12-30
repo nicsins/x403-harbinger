@@ -8,10 +8,18 @@ import { checksForSpec } from "../checks/registry.js";
 import { buildCounts, finalizeReport, type ValidateReport } from "../report/canonical.js";
 import { TOOL_VERSION, REPORT_SCHEMA } from "../version.js";
 import { gradeGrantHeader } from "../client/grade-grant.js";
-import { loadTestKeys, signHp2 } from "../sandbox/helpers.js";
+import { loadTestKeys } from "../sandbox/helpers.js";
 import { HEADERS } from "../constants.js";
-import { signHp2Offline } from "../grant/crypto.js";
-import type { CheckContext } from "../checks/types.js";
+import { parseHp21Grant } from "../grant/hp21.js";
+import { parseHp2Grant } from "../grant/hp2.js";
+import type { CheckContext, CheckResult } from "../checks/types.js";
+
+function txHashFromGrantHeader(grant: string): string | null {
+  const hp21 = parseHp21Grant(grant);
+  if (hp21) return hp21.txHash;
+  const hp2 = parseHp2Grant(grant);
+  return hp2?.txHash ?? null;
+}
 
 export async function runClientMode(opts: {
   specVersion: string;
@@ -27,14 +35,74 @@ export async function runClientMode(opts: {
     HARBINGER_ORIGIN: sb.origin,
     ORIGIN: sb.origin,
     X403_VALIDATE_ORIGIN: sb.origin,
+    HARBINGER_TX_HASH: tx,
+    HARBINGER_WATCH: "w_test_fast",
+    HP2_GRANT_PRIVATE_KEY: keys.privateKey,
+    GRANT_PRIVATE_KEY: keys.privateKey,
   };
 
-  const extra = await runBuiltinClientFlow(sb, keys, tx);
+  sb.clearRequestLog();
 
+  let childExitError: string | undefined;
   try {
     await runChild(opts.command, env);
-  } catch {
-    // example scripts may dry-run exit 0 without hitting sandbox
+  } catch (e) {
+    childExitError = e instanceof Error ? e.message : String(e);
+  }
+
+  const disc = (await fetch(`${sb.origin}/.well-known/harbinger`).then((r) => r.json())) as {
+    payTo: string;
+  };
+  const chal = await fetch(`${sb.origin}/v1/stream`, {
+    headers: { accept: "application/json", [HEADERS.watch]: "w_test_fast" },
+  });
+  const chalBody = (await chal.json()) as { payTo: string };
+
+  const clientChecks: CheckResult[] = [];
+
+  if (childExitError) {
+    clientChecks.push({
+      id: "client.process.exit",
+      specSection: "§5",
+      level: "MUST",
+      status: "fail",
+      run: "sandbox",
+      reasonCode: "client-exit-nonzero",
+      evidence: { summary: childExitError },
+    });
+  }
+
+  const grantRequests = sb.requestLog.filter((e) => e.grant);
+  if (grantRequests.length === 0) {
+    clientChecks.push({
+      id: "client.grant.requests",
+      specSection: "§5",
+      level: "MUST",
+      status: "fail",
+      run: "sandbox",
+      reasonCode: "client-no-requests",
+      evidence: { summary: "child made no requests with X-Harbinger-Grant" },
+    });
+  }
+
+  const seen = new Set<string>();
+  for (const req of grantRequests) {
+    const grant = req.grant!;
+    const txHash = txHashFromGrantHeader(grant);
+    const expectedPayer = txHash ? sb.payerForTx(txHash) : null;
+    clientChecks.push(
+      ...gradeGrantHeader({
+        grant,
+        requestRoute: req.path,
+        watchId: req.watch ?? undefined,
+        discoveryPayTo: disc.payTo,
+        challengePayTo: chalBody.payTo,
+        expectedPayer: expectedPayer ?? undefined,
+        expectedHookRoute: req.path === "/v1/hooks" ? "/v1/hooks" : undefined,
+        nowMs: sb.clock.now(),
+        seenNonceKeys: seen,
+      }),
+    );
   }
 
   const ctx: CheckContext = {
@@ -46,11 +114,10 @@ export async function runClientMode(opts: {
     sandbox: sb,
   };
 
-  const checks = [];
+  const checks: CheckResult[] = [...clientChecks];
   for (const c of checksForSpec(opts.specVersion)) {
     checks.push(await c.run(ctx));
   }
-  checks.push(...extra);
 
   await sb.close();
 
@@ -76,58 +143,4 @@ async function runChild(command: string[], env: NodeJS.ProcessEnv): Promise<void
       else reject(new Error(`client exited ${code}`));
     });
   });
-}
-
-async function runBuiltinClientFlow(
-  sb: Awaited<ReturnType<typeof startSandbox>>,
-  keys: { privateKey: `0x${string}`; address: string },
-  tx: string,
-) {
-  const disc = (await fetch(`${sb.origin}/.well-known/harbinger`).then((r) => r.json())) as { payTo: string };
-  const chal = await fetch(`${sb.origin}/v1/stream`, {
-    headers: { accept: "application/json", [HEADERS.watch]: "w_test_fast" },
-  });
-  const chalBody = (await chal.json()) as { payTo: string };
-  const ts = () => Math.floor(sb.clock.now() / 1000);
-  const seen = new Set<string>();
-  const results: import("../checks/types.js").CheckResult[] = [];
-
-  const g1 = signHp2Offline(keys.privateKey, tx, "/v1/stream", ts());
-  await fetch(`${sb.origin}/v1/stream`, {
-    headers: { accept: "application/json", [HEADERS.watch]: "w_test_fast", [HEADERS.grant]: g1 },
-  });
-  results.push(
-    ...gradeGrantHeader({
-      grant: g1,
-      requestRoute: "/v1/stream",
-      discoveryPayTo: disc.payTo,
-      challengePayTo: chalBody.payTo,
-      nowMs: sb.clock.now(),
-      seenNonceKeys: seen,
-    }),
-  );
-
-  const g2 = await signHp2(keys.privateKey, tx, "/v1/hooks", ts());
-  await fetch(`${sb.origin}/v1/hooks`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      [HEADERS.watch]: "w_test_fast",
-      [HEADERS.grant]: g2,
-    },
-    body: JSON.stringify({ callbackUrl: "https://example.com/x" }),
-  });
-  results.push(
-    ...gradeGrantHeader({
-      grant: g2,
-      requestRoute: "/v1/hooks",
-      discoveryPayTo: disc.payTo,
-      challengePayTo: chalBody.payTo,
-      expectedHookRoute: "/v1/hooks",
-      nowMs: sb.clock.now(),
-      seenNonceKeys: seen,
-    }),
-  );
-
-  return results;
 }

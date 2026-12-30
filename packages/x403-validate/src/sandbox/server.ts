@@ -64,6 +64,13 @@ const DEFAULT_WATCHES: SandboxWatch[] = [
   },
 ];
 
+export type SandboxRequestLogEntry = {
+  method: string;
+  path: string;
+  grant: string | null;
+  watch: string | null;
+};
+
 export type SandboxHandle = {
   origin: string;
   port: number;
@@ -72,6 +79,9 @@ export type SandboxHandle = {
   watches: SandboxWatch[];
   payTo: string;
   defects: MutantDefects;
+  requestLog: SandboxRequestLogEntry[];
+  clearRequestLog: () => void;
+  payerForTx: (txHash: string) => string | null;
   registerPayment: (tx: string, payer: string, priceUsdc: number) => void;
   getBinding: (txHash: string) => Promise<import("./store.js").GrantBinding | null>;
   close: () => Promise<void>;
@@ -121,6 +131,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
     { watchId: string; txHash: string; deadlineAt: number; fired: boolean; noMove: boolean }
   >();
   const hooks = new Map<string, { secret: string; callback: string; watchId: string }>();
+  const requestLog: SandboxRequestLogEntry[] = [];
 
   const grantAdvert = defects.stripHp21Discovery
     ? {
@@ -162,6 +173,12 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
   const handler = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const path = url.pathname;
+    requestLog.push({
+      method: req.method,
+      path,
+      grant: req.headers.get(HEADERS.grant)?.trim() || null,
+      watch: req.headers.get(HEADERS.watch)?.trim() || null,
+    });
 
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*" } });
@@ -502,6 +519,13 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
     watches,
     payTo: canonicalPayTo,
     defects,
+    requestLog,
+    clearRequestLog() {
+      requestLog.length = 0;
+    },
+    payerForTx(txHash: string) {
+      return payments.get(txHash.toLowerCase())?.payer.toLowerCase() ?? null;
+    },
     registerPayment(tx, payerAddr, priceUsdc) {
       payments.set(tx.toLowerCase(), mockPaymentForWatch(tx, payerAddr, canonicalPayTo, priceUsdc));
     },

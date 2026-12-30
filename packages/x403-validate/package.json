@@ -19,8 +19,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test tests/vectors.test.ts tests/mutation-coverage.test.ts tests/coverage-gate.test.ts",
-    "test:strip": "node --import tsx --test tests/vectors.test.ts tests/mutation-coverage.test.ts tests/coverage-gate.test.ts",
+    "test": "node --import tsx --test tests/vectors.test.ts tests/mutation-coverage.test.ts tests/coverage-gate.test.ts tests/client-mode.test.ts",
+    "test:strip": "node --import tsx --test tests/vectors.test.ts tests/mutation-coverage.test.ts tests/coverage-gate.test.ts tests/client-mode.test.ts",
     "validate:sandbox": "node --import tsx src/cli.ts sandbox --spec 1.1",
     "validate:server": "node --import tsx src/cli.ts server",
     "validate:client": "node --import tsx src/cli.ts client",
