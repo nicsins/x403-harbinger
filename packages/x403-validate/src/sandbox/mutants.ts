@@ -73,4 +73,22 @@ export const MUTANTS: Mutant[] = [
     defects: { wrongPayToInDiscovery: "0x1111111111111111111111111111111111111111" },
     targets: ["server.discovery.payto-consistency", "client.grant.payto-challenge"],
   },
+  {
+    id: "accept-insufficient",
+    description: "Accept below-minimum USDC as paid",
+    defects: { acceptInsufficientPayment: true },
+    targets: ["sandbox.grant.insufficient-payment"],
+  },
+  {
+    id: "skip-hp1-sunset",
+    description: "Accept hp1 after sunset",
+    defects: { allowHp1AfterSunset: true },
+    targets: ["sandbox.grant.hp1-deprecated"],
+  },
+  {
+    id: "sse-json-status",
+    description: "Return 202 for SSE opens",
+    defects: { sseUses202: true },
+    targets: ["sandbox.stream.sse-200"],
+  },
 ];

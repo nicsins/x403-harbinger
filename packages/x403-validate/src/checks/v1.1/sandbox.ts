@@ -17,6 +17,7 @@ export const sandboxChecks: RegisteredCheck[] = [
     specSection: "§6",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["spec-6-challenge-403", "errors-403-grant-required"],
     run: async (ctx) => {
       if (sandboxSkip(ctx)) {
         return {
@@ -47,6 +48,7 @@ export const sandboxChecks: RegisteredCheck[] = [
     specSection: "§5.4",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["errors-403-grant-replayed", "spec-5-4-replay", "spec-5-4-fresh-poll"],
     run: async (ctx) => {
       if (sandboxSkip(ctx)) {
         return {
@@ -90,6 +92,7 @@ export const sandboxChecks: RegisteredCheck[] = [
     specSection: "§5.4",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["errors-403-grant-stale", "spec-5-4-stale"],
     run: async (ctx) => {
       if (sandboxSkip(ctx)) {
         return {
@@ -135,6 +138,7 @@ export const sandboxChecks: RegisteredCheck[] = [
     specSection: "§5.2",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["errors-403-grant-bad-signature", "spec-5-4-bad-sig"],
     run: async (ctx) => {
       if (sandboxSkip(ctx)) {
         return {
@@ -178,6 +182,7 @@ export const sandboxChecks: RegisteredCheck[] = [
     specSection: "§5.5",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["errors-403-grant-bound-other"],
     run: async (ctx) => {
       if (sandboxSkip(ctx)) {
         return {
@@ -224,6 +229,7 @@ export const sandboxChecks: RegisteredCheck[] = [
     specSection: "§10",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["spec-7-header-signature-webhook", "spec-10-webhook-no-double"],
     run: async (ctx) => {
       if (sandboxSkip(ctx)) {
         return {
@@ -275,6 +281,7 @@ export const sandboxChecks: RegisteredCheck[] = [
     specSection: "§5.5",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["spec-5-5-no-move-used"],
     run: async (ctx) => {
       if (sandboxSkip(ctx)) {
         return {
@@ -324,6 +331,7 @@ export const sandboxChecks: RegisteredCheck[] = [
     specSection: "§6",
     level: "SHOULD",
     specVersions: ["1.1"],
+    covers: [],
     run: async (ctx) => ({
       id: "sandbox.paid-path.note",
       specSection: "§6",

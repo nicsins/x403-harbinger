@@ -21,8 +21,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install root (viem for lib/grant cross-check)
+        run: npm install
+      - name: Python hp2 example deps
+        run: pip install 'eth-account==0.14.*'
+      - name: Install validate package
+        working-directory: packages/x403-validate
         run: npm install
       - name: x403-validate suite
         working-directory: packages/x403-validate
         run: npm run validate:all
+      - name: Client mode — Python hp2-grant.py (vectors)
+        working-directory: packages/x403-validate
+        run: npm run validate:client -- -- python3 ../../examples/hp2-grant.py --vector stream-basic

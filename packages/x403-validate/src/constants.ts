@@ -16,6 +16,9 @@ export const GRANT_POLICY = {
   session: { ttlMs: 24 * HOUR_MS, maxUses: 288 },
 } as const;
 
+/** SPEC §5.6 — hp1 sunset instant (ms). */
+export const HP1_SUNSET_MS = Date.parse("2026-11-04T00:00:00Z");
+
 export const HEADERS = {
   version: "X-Harbinger-Version",
   forbidden: "X-Harbinger-Forbidden",

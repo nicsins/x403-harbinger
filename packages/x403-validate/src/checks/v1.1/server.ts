@@ -34,6 +34,7 @@ export const serverChecks: RegisteredCheck[] = [
     specSection: "§8",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["spec-8-discovery-media"],
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {
@@ -72,6 +73,7 @@ export const serverChecks: RegisteredCheck[] = [
     specSection: "§4",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["spec-4-payto-discovery", "spec-4-new-payto", "spec-4-payto-compare"],
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {
@@ -110,6 +112,7 @@ export const serverChecks: RegisteredCheck[] = [
     specSection: "§3",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["spec-6-challenge-403", "errors-403-grant-required"],
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {
@@ -141,6 +144,7 @@ export const serverChecks: RegisteredCheck[] = [
     specSection: "§7",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["spec-1-version-header", "spec-7-header-version"],
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {
@@ -171,6 +175,7 @@ export const serverChecks: RegisteredCheck[] = [
     specSection: "§3",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["spec-3-no-402"],
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {
@@ -200,6 +205,7 @@ export const serverChecks: RegisteredCheck[] = [
     specSection: "§5",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["errors-403-grant-required"],
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {
@@ -232,6 +238,7 @@ export const serverChecks: RegisteredCheck[] = [
     specSection: "SPEC",
     level: "SHOULD",
     specVersions: ["1.1"],
+    covers: [],
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {
@@ -261,6 +268,7 @@ export const serverChecks: RegisteredCheck[] = [
     specSection: "§4",
     level: "MUST",
     specVersions: ["1.1"],
+    covers: ["spec-12-payto-verify"],
     run: async (ctx) => {
       if (skipLive(ctx)) {
         return {

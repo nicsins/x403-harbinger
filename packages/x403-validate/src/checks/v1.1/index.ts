@@ -5,6 +5,14 @@
 import type { RegisteredCheck } from "../types.js";
 import { staticChecks } from "./static.js";
 import { serverChecks } from "./server.js";
+import { serverErrorChecks } from "./server-errors.js";
 import { sandboxChecks } from "./sandbox.js";
+import { sandboxExtendedChecks } from "./sandbox-extended.js";
 
-export const checksV11: RegisteredCheck[] = [...staticChecks, ...serverChecks, ...sandboxChecks];
+export const checksV11: RegisteredCheck[] = [
+  ...staticChecks,
+  ...serverChecks,
+  ...serverErrorChecks,
+  ...sandboxChecks,
+  ...sandboxExtendedChecks,
+];

@@ -2,9 +2,8 @@
  * Copyright (c) 2026 nicsins, kwizzlesurp, and Grokzilla. All rights reserved.
  * UNLICENSED — see LICENSE in this package.
  */
-import { HP2_MAX_SKEW_MS, HP2_NONCE_TTL_MS } from "../constants.js";
+import { HP1_SUNSET_MS, HP2_MAX_SKEW_MS, HP2_NONCE_TTL_MS } from "../constants.js";
 import {
-  grantExpiresAt,
   grantQuota,
   hp2Message,
   parseHp2Grant,
@@ -27,7 +26,8 @@ export type GrantDenyReason =
   | "grant-stale"
   | "grant-bad-signature"
   | "grant-replayed"
-  | "grant-route-required";
+  | "grant-route-required"
+  | "grant-hp1-deprecated";
 
 export type GrantCheck =
   | { ok: true; txHash: string; binding: GrantBinding }
@@ -43,9 +43,11 @@ export type MutantDefects = {
   wrongPayToInDiscovery?: string;
   badWebhookHmac?: boolean;
   allowStaleTs?: boolean;
-  allowWatchRebind?: boolean;
   allowUnpaidAccess?: boolean;
   neverNoMove?: boolean;
+  acceptInsufficientPayment?: boolean;
+  allowHp1AfterSunset?: boolean;
+  sseUses202?: boolean;
 };
 
 export async function checkGrantSandbox(
@@ -62,6 +64,10 @@ export async function checkGrantSandbox(
 ): Promise<GrantCheck> {
   const g = (raw ?? "").trim();
   if (!g) return { ok: false, status: 403, reason: "grant-required" };
+
+  if (/^hp1\./i.test(g) && now >= HP1_SUNSET_MS && !defects.allowHp1AfterSunset) {
+    return { ok: false, status: 403, reason: "grant-hp1-deprecated" };
+  }
 
   const hp2 = parseHp2Grant(g);
   const txHash = parseTxGrant(g);
@@ -108,9 +114,11 @@ export async function checkGrantSandbox(
   let existing = await store.get(tx);
   let proposal: GrantBinding | undefined;
   if (!existing) {
-    const paid = await payer.usdcPaid(tx, payTo, usdcAtomic(watch.priceUsdc));
+    const min = usdcAtomic(watch.priceUsdc);
+    let paid = await payer.usdcPaid(tx, payTo, min);
     if (paid === null || paid <= BigInt(0)) return { ok: false, status: 403, reason: "grant-required", txHash: tx };
-    if (paid < usdcAtomic(watch.priceUsdc)) {
+    if (defects.acceptInsufficientPayment && paid < min) paid = min;
+    if (paid < min) {
       return { ok: false, status: 403, reason: "insufficient-payment", txHash: tx };
     }
     proposal = {

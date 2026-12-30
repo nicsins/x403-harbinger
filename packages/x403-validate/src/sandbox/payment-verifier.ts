@@ -19,17 +19,23 @@ export interface PaymentVerifier {
 
 export function createMockPaymentVerifier(
   payments: Map<string, MockPayment>,
+  opts?: { legacyPayTos?: string[] },
 ): PaymentVerifier {
+  const legacy = new Set((opts?.legacyPayTos ?? []).map((a) => a.toLowerCase()));
+  function matchesPayTo(p: MockPayment, payTo: string) {
+    const t = p.payTo.toLowerCase();
+    return t === payTo.toLowerCase() || legacy.has(t);
+  }
   return {
     async usdcPaid(tx, payTo, min) {
       const p = payments.get(tx.toLowerCase());
-      if (!p || p.payTo.toLowerCase() !== payTo.toLowerCase()) return null;
+      if (!p || !matchesPayTo(p, payTo)) return null;
       if (p.amountAtomic < min) return null;
       return p.amountAtomic;
     },
     async payers(tx, payTo, min) {
       const p = payments.get(tx.toLowerCase());
-      if (!p || p.payTo.toLowerCase() !== payTo.toLowerCase()) return [];
+      if (!p || !matchesPayTo(p, payTo)) return [];
       if (p.amountAtomic < min) return [];
       return [p.payer.toLowerCase()];
     },

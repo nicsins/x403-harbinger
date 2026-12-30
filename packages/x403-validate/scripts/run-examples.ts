@@ -65,20 +65,16 @@ async function main() {
   writeFileSync(join(reportsDir, "webhook-register.json"), JSON.stringify(hook, null, 2));
 
   try {
-    await runShell(
-      `python3 -c "
-from eth_account import Account
-from eth_account.messages import encode_defunct
-tx='${tx}'
-ts=${ts + 2}
-msg=f'X403-HP-2 grant\\ntx: {tx.lower()}\\nroute: /v1/stream\\nts: {ts}'
-sig=Account.sign_message(encode_defunct(text=msg), '${keys.privateKey}').signature.hex()
-print('hp2.'+tx+'.'+str(ts)+'.0x'+sig)
-" > /tmp/x403-py-grant.txt`,
-      env,
+    const pyReport = await runClientMode({
+      specVersion: "1.1",
+      command: ["python3", join(repoRoot, "examples/hp2-grant.py"), "--vector", "stream-basic"],
+    });
+    writeFileSync(join(reportsDir, "hp2-grant.py.json"), JSON.stringify(pyReport, null, 2));
+  } catch (e) {
+    writeFileSync(
+      join(reportsDir, "python-hp2.skipped"),
+      `eth_account / hp2-grant.py failed: ${e instanceof Error ? e.message : String(e)}\n`,
     );
-  } catch {
-    writeFileSync(join(reportsDir, "python-hp2.skipped"), "eth_account not installed in CI\n");
   }
 
   await sb.close();

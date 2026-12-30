@@ -18,7 +18,8 @@
     "vectors:verify": "node test-vectors/verify.mjs",
     "typecheck": "tsc --noEmit -p .",
     "validate": "npm run validate --prefix packages/x403-validate",
-    "validate:all": "npm run validate:all --prefix packages/x403-validate"
+    "validate:all": "npm run validate:all --prefix packages/x403-validate",
+    "validate:server": "npm run validate:server --prefix packages/x403-validate --"
   },
   "dependencies": {
     "next": "15.5.31",

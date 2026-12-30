@@ -19,14 +19,17 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --test tests/vectors.test.ts tests/mutation-coverage.test.ts",
-    "test:strip": "node --experimental-strip-types --test tests/vectors.test.ts tests/mutation-coverage.test.ts",
+    "test": "node --import tsx --test tests/vectors.test.ts tests/mutation-coverage.test.ts tests/coverage-gate.test.ts",
+    "test:strip": "node --import tsx --test tests/vectors.test.ts tests/mutation-coverage.test.ts tests/coverage-gate.test.ts",
     "validate:sandbox": "node --import tsx src/cli.ts sandbox --spec 1.1",
+    "validate:server": "node --import tsx src/cli.ts server",
+    "validate:client": "node --import tsx src/cli.ts client",
     "validate:mutations": "node --import tsx --test tests/mutation-coverage.test.ts",
-    "validate:examples": "node --experimental-strip-types scripts/run-examples.ts",
-    "validate:reports": "node --experimental-strip-types scripts/write-reports.ts",
-    "validate:cross-check": "node --experimental-strip-types --test tests/cross-check-grant.test.ts",
-    "validate:all": "bash tests/strip-imports.sh ts && npm run test && npm run validate:cross-check && npm run validate:reports && npm run validate:examples; ec=$?; bash tests/strip-imports.sh js; exit $ec"
+    "validate:examples": "node --import tsx scripts/run-examples.ts",
+    "validate:reports": "node --import tsx scripts/write-reports.ts",
+    "validate:cross-check": "node --import tsx --test tests/cross-check-grant.test.ts",
+    "coverage:generate": "node --import tsx scripts/generate-coverage.mjs",
+    "validate:all": "npm run coverage:generate && npm run test && npm run validate:cross-check && npm run validate:reports && npm run validate:examples"
   },
   "devDependencies": {
     "@types/node": "22.16.5",

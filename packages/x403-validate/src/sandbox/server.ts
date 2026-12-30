@@ -26,6 +26,7 @@ export type SandboxWatch = GrantWatch & {
 export type SandboxOptions = {
   port?: number;
   payTo?: string;
+  legacyPayTos?: string[];
   clock?: Clock;
   payments?: Map<string, import("./payment-verifier.js").MockPayment>;
   paymentVerifier?: PaymentVerifier;
@@ -52,6 +53,14 @@ const DEFAULT_WATCHES: SandboxWatch[] = [
     priceUsdc: 0.02,
     billing: "session",
   },
+  {
+    id: "w_btc_10_1h",
+    name: "Patrol default watch",
+    advantageMs: 100,
+    windowMs: 3_000,
+    priceUsdc: 0.02,
+    billing: "per-ping",
+  },
 ];
 
 export type SandboxHandle = {
@@ -62,6 +71,7 @@ export type SandboxHandle = {
   watches: SandboxWatch[];
   payTo: string;
   registerPayment: (tx: string, payer: string, priceUsdc: number) => void;
+  getBinding: (txHash: string) => Promise<import("./store.js").GrantBinding | null>;
   close: () => Promise<void>;
 };
 
@@ -81,7 +91,9 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
   const clock = opts.clock ?? createClock(1_700_000_000_000);
   const payTo = (opts.defects?.wrongPayToInDiscovery ?? opts.payTo ?? "0x000000000000000000000000000000000000dEaD").toLowerCase();
   const payments = opts.payments ?? new Map();
-  const payer = opts.paymentVerifier ?? createMockPaymentVerifier(payments);
+  const payer =
+    opts.paymentVerifier ??
+    createMockPaymentVerifier(payments, { legacyPayTos: opts.legacyPayTos });
   const store = createMemoryGrantStore(clock);
   const defects = opts.defects ?? {};
   const watches = DEFAULT_WATCHES.map((w) =>
@@ -102,6 +114,33 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
 
   function watchById(id: string | null): SandboxWatch | null {
     return watches.find((w) => w.id === id) ?? null;
+  }
+
+  function resolveWatchId(req: Request, url: URL, bodyWatch?: string): string | null {
+    return (
+      req.headers.get(HEADERS.watch)?.trim() ||
+      url.searchParams.get("watch")?.trim() ||
+      bodyWatch?.trim() ||
+      null
+    );
+  }
+
+  function wantsSse(req: Request): boolean {
+    const a = req.headers.get("accept") ?? "";
+    return a.includes("text/event-stream");
+  }
+
+  function sseOnce(data: object, status = 200, extra: Record<string, string> = {}): Response {
+    const payload = `event: message\ndata: ${JSON.stringify(data)}\n\n`;
+    return new Response(payload, {
+      status,
+      headers: {
+        "content-type": "text/event-stream",
+        [HEADERS.version]: WIRE_PROTOCOL,
+        "access-control-allow-origin": "*",
+        ...extra,
+      },
+    });
   }
 
   const handler = async (req: Request): Promise<Response> => {
@@ -131,10 +170,10 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
     }
 
     if (path === "/v1/stream" && req.method === "GET") {
-      const watchId = req.headers.get(HEADERS.watch);
+      const watchId = resolveWatchId(req, url);
       const watch = watchById(watchId);
       const grantRaw = req.headers.get(HEADERS.grant);
-      const monitorId = req.headers.get(HEADERS.monitor);
+      let activeMonitorId = req.headers.get(HEADERS.monitor);
       const route = "/v1/stream";
 
       if (!grantRaw) {
@@ -176,7 +215,19 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         return json({ forbidden: g.reason, payTo, asset: "USDC" }, g.status, { [HEADERS.forbidden]: g.reason });
       }
 
-      let mon = monitorId ? monitors.get(monitorId) : undefined;
+      const renew = req.headers.get(HEADERS.renew) === "1";
+      if (renew && activeMonitorId) {
+        const prev = monitors.get(activeMonitorId);
+        if (prev && (prev.fired || prev.noMove)) {
+          const bind = await store.get(g.txHash);
+          if (bind && bind.used >= bind.quota) {
+            return json({ forbidden: "grant-exhausted" }, 403, { [HEADERS.forbidden]: "grant-exhausted" });
+          }
+          activeMonitorId = null;
+        }
+      }
+
+      let mon = activeMonitorId ? monitors.get(activeMonitorId) : undefined;
       if (!mon) {
         const id = `mon_${randomBytes(4).toString("hex")}`;
         mon = {
@@ -187,26 +238,78 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
           noMove: false,
         };
         monitors.set(id, mon);
-        return json({ status: "pending", monitorId: id, pollAfter: 1 }, 202, { [HEADERS.monitor]: id });
+        const openBody = { status: "pending", monitorId: id, pollAfter: 1 };
+        if (wantsSse(req) && !defects.sseUses202) {
+          return sseOnce(openBody, 200, { [HEADERS.monitor]: id });
+        }
+        if (wantsSse(req) && defects.sseUses202) {
+          return json(openBody, 202, { [HEADERS.monitor]: id });
+        }
+        return json(openBody, 202, { [HEADERS.monitor]: id });
       }
 
       if (clock.now() >= mon.deadlineAt && !defects.neverNoMove) {
         mon.noMove = true;
-        return json({ status: "no-move", firedAt: null, consumed: false }, 200);
+        const body = { status: "no-move", firedAt: null, consumed: false };
+        if (wantsSse(req)) return sseOnce(body, 200, { [HEADERS.correlation]: "n/a" });
+        return json(body, 200, { [HEADERS.correlation]: "n/a" });
       }
 
       if (Math.random() < 0.15 || req.headers.get("x-sandbox-fire") === "1") {
         mon.fired = true;
         await checkGrantSandbox(grantRaw, watchId, watch, route, clock.now(), store, payer, payTo, true, defects);
         const body = { status: "fired", consumed: true, receipt: `rcpt.${watch!.id}.test` };
-        return json(body, 200, { [HEADERS.receipt]: body.receipt, [HEADERS.correlation]: "n/a" });
+        const hdrs = {
+          [HEADERS.receipt]: body.receipt,
+          [HEADERS.correlation]: "n/a",
+          [HEADERS.advantage]: String(watch!.advantageMs),
+        };
+        if (wantsSse(req)) return sseOnce(body, 200, hdrs);
+        return json(body, 200, hdrs);
       }
 
-      return json({ status: "pending", monitorId, pollAfter: 1 }, 202, { [HEADERS.monitor]: monitorId! });
+      const pending = { status: "pending", monitorId: activeMonitorId, pollAfter: 1 };
+      if (wantsSse(req)) return sseOnce(pending, 200, { [HEADERS.monitor]: activeMonitorId! });
+      return json(pending, 202, { [HEADERS.monitor]: activeMonitorId! });
+    }
+
+    if (path === "/v1/patrol" && req.method === "POST") {
+      const watchId = resolveWatchId(req, url) ?? "w_btc_10_1h";
+      const watch = watchById(watchId);
+      const grantRaw = req.headers.get(HEADERS.grant);
+      const route = "/v1/patrol";
+      const g = await checkGrantSandbox(
+        grantRaw,
+        watchId,
+        watch,
+        route,
+        clock.now(),
+        store,
+        payer,
+        payTo,
+        true,
+        defects,
+      );
+      if (!g.ok) {
+        return json({ forbidden: g.reason, payTo, asset: "USDC" }, g.status, { [HEADERS.forbidden]: g.reason });
+      }
+      return json({ status: "patrolled", consumed: true, watchId: watch!.id }, 200, {
+        [HEADERS.receipt]: `patrol.${watch!.id}`,
+      });
+    }
+
+    if (path === "/v1/hooks" && req.method === "GET") {
+      const watchId = resolveWatchId(req, url);
+      if (!watchId) return json({ error: "watch-required" }, 400);
+      return json({ hooks: [...hooks.keys()], watchId }, 200);
     }
 
     if (path === "/v1/hooks" && req.method === "POST") {
-      const watchId = req.headers.get(HEADERS.watch);
+      const bodyJson = await req
+        .clone()
+        .json()
+        .catch(() => ({})) as { callbackUrl?: string; watchId?: string };
+      const watchId = resolveWatchId(req, url, bodyJson.watchId);
       const watch = watchById(watchId);
       const grantRaw = req.headers.get(HEADERS.grant);
       const route = "/v1/hooks";
@@ -225,11 +328,44 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
       if (!g.ok) {
         return json({ forbidden: g.reason }, g.status, { [HEADERS.forbidden]: g.reason });
       }
-      const body = await req.json().catch(() => ({})) as { callbackUrl?: string };
       const secret = randomBytes(32).toString("hex");
       const hookId = `hook_${randomBytes(4).toString("hex")}`;
-      hooks.set(hookId, { secret, callback: body.callbackUrl ?? "", watchId: watch!.id });
+      hooks.set(hookId, { secret, callback: bodyJson.callbackUrl ?? "", watchId: watch!.id });
+      if (req.headers.get("x-sandbox-hook-fire") === "1") {
+        await checkGrantSandbox(grantRaw, watchId, watch, route, clock.now(), store, payer, payTo, true, defects);
+      }
       return json({ hookId, hookSecret: secret, route: "/v1/hooks" }, 200);
+    }
+
+    if (path === "/.well-known/x403.json" && req.method === "GET") {
+      return new Response(JSON.stringify({ alias: true }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          link: '</.well-known/harbinger>; rel="canonical"',
+        },
+      });
+    }
+
+    if (path === "/v1/internal/no-route-grant" && req.method === "GET") {
+      const grantRaw = req.headers.get(HEADERS.grant);
+      const watch = watches[0]!;
+      const g = await checkGrantSandbox(
+        grantRaw,
+        watch.id,
+        watch,
+        "",
+        clock.now(),
+        store,
+        payer,
+        payTo,
+        false,
+        defects,
+      );
+      if (!g.ok) {
+        return json({ forbidden: g.reason }, g.status, { [HEADERS.forbidden]: g.reason });
+      }
+      return json({ ok: true }, 200);
     }
 
     if (path === "/v1/hooks/test-deliver" && req.method === "POST") {
@@ -273,6 +409,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
     registerPayment(tx, payerAddr, priceUsdc) {
       payments.set(tx.toLowerCase(), mockPaymentForWatch(tx, payerAddr, payTo, priceUsdc));
     },
+    getBinding: (txHash) => store.get(txHash),
     close: () => new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))),
   };
 }

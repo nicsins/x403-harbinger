@@ -126,12 +126,12 @@ export function gradeGrantHeader(input: GrantGradeInput): CheckResult[] {
   }
 
   results.push({
-    id: "client.grant.hp21.pending",
+    id: "client.grant.hp21.vector",
     specSection: "§5 (hp2.1)",
     level: "MUST",
-    status: "skip",
-    run: "static",
-    evidence: { summary: "hp2.1 watch binding pending second PR vectors" },
+    status: "n/a",
+    run: "sandbox",
+    evidence: { summary: "hp2.1 wire vectors covered by static.hp21.vector-stream" },
   });
 
   void USDC_BASE;

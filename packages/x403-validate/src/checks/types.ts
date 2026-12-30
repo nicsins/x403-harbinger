@@ -40,6 +40,8 @@ export type RegisteredCheck = {
   specSection: string;
   level: SpecLevel;
   specVersions: string[];
+  /** Statement ids from src/coverage/statements-v1.1.json */
+  covers: string[];
   /** Mutant ids that must fail this check (filled by mutation suite). */
   killedByMutants?: string[];
   run: (ctx: CheckContext) => Promise<CheckResult>;
