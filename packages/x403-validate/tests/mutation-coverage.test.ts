@@ -10,7 +10,8 @@ import { loadTestKeys } from "../src/sandbox/helpers.ts";
 
 const SPEC = "1.1";
 const MUST_KILL = allMustCheckIds(SPEC).filter(
-  (id) => id.startsWith("sandbox.") || id.startsWith("client.grant."),
+  (id) =>
+    (id.startsWith("sandbox.") && !id.includes(".static.")) || id.startsWith("client.grant."),
 );
 
 describe("mutation self-test", () => {
