@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Minimal Harbinger hp2 handshake client.
+ * Minimal Harbinger hp2.1 handshake client.
  * Default: dry-run (discovery + 403 challenge only; no chain writes).
  * --live-pay redeems a grant for a USDC tx you already sent (does not transfer or poll).
  *
@@ -37,8 +37,8 @@ async function challenge() {
   return { status: r.status, headers: r.headers, body };
 }
 
-function hp2Message(txHash, route, ts) {
-  return `X403-HP-2 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nts: ${ts}`;
+function hp21Message(txHash, route, watchId, ts) {
+  return `X403-HP-2.1 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nwatch: ${watchId}\nts: ${ts}`;
 }
 
 async function main() {
@@ -56,7 +56,7 @@ async function main() {
     const ts = Math.floor(Date.now() / 1000);
     const fakeTx = args["tx-hash"] ?? "0x" + "22".repeat(32);
     console.log("\n[dry-run] Would pay USDC to", disc.payTo, "for", ch.body?.price);
-    console.log("[dry-run] sign message:\n" + hp2Message(fakeTx, "/v1/stream", ts));
+    console.log("[dry-run] sign message:\n" + hp21Message(fakeTx, "/v1/stream", WATCH, ts));
     console.log("[dry-run] Then GET /v1/stream with X-Harbinger-Grant and poll with fresh signatures.");
     console.log("\nPass --live-pay with --private-key and --tx-hash after you send USDC yourself (not run in QA).");
     return;
@@ -69,9 +69,9 @@ async function main() {
   const { privateKeyToAccount } = await import("viem/accounts");
   const account = privateKeyToAccount(args["private-key"]);
   const ts = Math.floor(Date.now() / 1000);
-  const message = hp2Message(args["tx-hash"], "/v1/stream", ts);
+  const message = hp21Message(args["tx-hash"], "/v1/stream", WATCH, ts);
   const signature = await account.signMessage({ message });
-  const grant = `hp2.${args["tx-hash"]}.${ts}.${signature}`;
+  const grant = `hp2.1.${args["tx-hash"]}.${ts}.${signature}`;
   const r = await fetch(`${ORIGIN}/v1/stream`, {
     headers: {
       accept: "application/json",

@@ -85,7 +85,7 @@ export const SWARM: SwarmAgent[] = [
   { id: "scout.equity", role: "scout", beat: "equity: spy qqq iwm nvda aapl msft tsla gld tlt uso vix" },
   { id: "joiner.correlation", role: "joiner", beat: "AND/OR over watch legs inside the window" },
   { id: "archivist.history", role: "archivist", beat: "7-day hit rate from the same bars" },
-  { id: "herald.notify", role: "herald", beat: "403 until hp1 · /v1/stream" },
+  { id: "herald.notify", role: "herald", beat: "403 until grant · /v1/stream" },
   { id: "horizon.news", role: "horizon", beat: "world events / headlines — reserved" },
   { id: "horizon.elections", role: "horizon", beat: "elections / polling — reserved" },
   { id: "horizon.ads", role: "horizon", beat: "advertising spend / attention — reserved" },

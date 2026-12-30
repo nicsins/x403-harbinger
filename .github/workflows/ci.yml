@@ -1,15 +1,29 @@
+# Harbinger proof: vectors, unit, examples, security-regression, live-unpaid (stacked PRs).
 name: CI
 
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      origin:
+        description: Optional single live origin (live harness only; skips offline jobs when set)
+        required: false
+        type: string
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  PROD_ORIGIN: https://www.x403-harbinger.com
+
 jobs:
   vectors-verify:
+    if: github.event_name != 'workflow_dispatch' || inputs.origin == ''
     name: vectors-verify
     runs-on: ubuntu-latest
     steps:
@@ -32,6 +46,7 @@ jobs:
       - run: npm run typecheck
 
   unit:
+    if: github.event_name != 'workflow_dispatch' || inputs.origin == ''
     name: unit
     runs-on: ubuntu-latest
     steps:
@@ -45,6 +60,7 @@ jobs:
           CI: "true"
 
   conformance:
+    if: github.event_name != 'workflow_dispatch' || inputs.origin == ''
     name: conformance
     runs-on: ubuntu-latest
     steps:
@@ -55,5 +71,138 @@ jobs:
       - run: npm ci
       - run: npm run test:conformance
         env:
-          HARBINGER_LIVE_ORIGIN: https://www.x403-harbinger.com
+          HARBINGER_LIVE_ORIGIN: ${{ env.PROD_ORIGIN }}
           CI: "true"
+
+  examples:
+    if: github.event_name != 'workflow_dispatch' || inputs.origin == ''
+    name: examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --package-lock-only --no-audit --no-fund
+      - run: npm ci
+      - run: npm run test:examples
+        env:
+          CI: "true"
+
+  security-regression:
+    if: github.event_name != 'workflow_dispatch' || inputs.origin == ''
+    name: security-regression
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --package-lock-only --no-audit --no-fund
+      - run: npm ci
+      - run: npm run test:security-regression
+        env:
+          CI: "true"
+
+  live-unpaid:
+    name: live-unpaid
+    runs-on: ubuntu-latest
+    needs:
+      - vectors-verify
+      - unit
+      - conformance
+      - examples
+      - security-regression
+    if: |
+      always() && (
+        (
+          github.event_name == 'pull_request' &&
+          needs.vectors-verify.result == 'success' &&
+          needs.unit.result == 'success' &&
+          needs.conformance.result == 'success' &&
+          needs.examples.result == 'success' &&
+          needs.security-regression.result == 'success'
+        ) ||
+        (
+          github.event_name == 'workflow_dispatch' &&
+          (
+            inputs.origin != '' ||
+            (
+              needs.vectors-verify.result == 'success' &&
+              needs.unit.result == 'success' &&
+              needs.conformance.result == 'success' &&
+              needs.examples.result == 'success' &&
+              needs.security-regression.result == 'success'
+            )
+          )
+        )
+      )
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --package-lock-only --no-audit --no-fund
+      - run: npm ci
+
+      - name: Resolve preview URL
+        id: preview
+        if: inputs.origin == ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          URL=$(node scripts/ci-preview-url.mjs)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "mode=pr" >> "$GITHUB_OUTPUT"
+
+      - name: Build app
+        if: inputs.origin == ''
+        run: npm run build
+
+      - name: test:examples:live (production)
+        if: inputs.origin == '' || inputs.origin == env.PROD_ORIGIN
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: HARBINGER_LIVE_ORIGIN=${{ env.PROD_ORIGIN }} npm run test:examples:live
+
+      - name: test:examples:live (custom origin)
+        if: inputs.origin != '' && inputs.origin != env.PROD_ORIGIN
+        run: HARBINGER_LIVE_ORIGIN=${{ inputs.origin }} npm run test:examples:live
+
+      - name: test:examples:live (preview or local fallback)
+        if: inputs.origin == '' && steps.preview.outputs.mode == 'pr'
+        env:
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          set -e
+          export HARBINGER_FETCH_HEADERS=""
+          if [ -n "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then
+            export HARBINGER_FETCH_HEADERS="x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET"
+          fi
+          DIFF_PREVIEW="http://127.0.0.1:3000"
+          if [ -n "$PREVIEW_URL" ]; then
+            if HARBINGER_LIVE_STRICT=1 HARBINGER_LIVE_ORIGIN="$PREVIEW_URL" npm run test:examples:live; then
+              DIFF_PREVIEW="$PREVIEW_URL"
+            else
+              echo "Preview unreachable or protected without bypass; using local server."
+            fi
+          fi
+          if [ "$DIFF_PREVIEW" = "http://127.0.0.1:3000" ]; then
+            PORT=3000 npm start &
+            sleep 12
+            HARBINGER_LIVE_STRICT=1 HARBINGER_LIVE_ORIGIN=http://127.0.0.1:3000 npm run test:examples:live
+          fi
+          echo "DIFF_PREVIEW=$DIFF_PREVIEW" >> "$GITHUB_ENV"
+
+      - name: Diff preview vs prod unpaid
+        if: inputs.origin == '' && env.DIFF_PREVIEW != ''
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          if [ -n "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then
+            export HARBINGER_FETCH_HEADERS="x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET"
+          fi
+          node examples/harness-diff-unpaid.mjs "$DIFF_PREVIEW" "${{ env.PROD_ORIGIN }}"

@@ -18,6 +18,9 @@ const files = readdirSync("tests")
   .map((f) => `tests/${f}`);
 
 const env = { ...process.env };
+if (!isCi && env.HARBINGER_SKIP_LIVE !== "0") {
+  env.HARBINGER_SKIP_LIVE = "1";
+}
 if (isCi) {
   delete env.HARBINGER_LIVE_RECEIPTS;
   delete env.CONFORMANCE_ALLOW_OFFLINE;

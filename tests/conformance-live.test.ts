@@ -53,6 +53,8 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
     assert.match(String(d.payTo), /^0x[0-9a-fA-F]{40}$/);
     const grant = d.grant as Record<string, unknown>;
     assert.equal(grant.scheme, "hp2");
+    if (grant.preferred !== undefined) assert.equal(grant.preferred, "hp2.1");
+    if (grant.schemes !== undefined) assert.deepEqual(grant.schemes, ["hp2.1", "hp2"]);
     assert.equal(String(grant.usdc).toLowerCase(), USDC.toLowerCase());
     assert.equal(String(grant.payTo).toLowerCase(), String(d.payTo).toLowerCase());
     const sig = grant.signature as Record<string, unknown>;
@@ -69,7 +71,10 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
           : `live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`,
       );
     }
-    const disc = (await fetch(`${ORIGIN}/.well-known/harbinger`).then((x) => x.json())) as { payTo: string };
+    const disc = (await fetch(`${ORIGIN}/.well-known/harbinger`).then((x) => x.json())) as {
+      payTo: string;
+      notify?: { agentmail?: { status?: string } };
+    };
     const r = await fetch(`${ORIGIN}/v1/stream`, {
       headers: { accept: "application/json", "X-Harbinger-Watch": WATCH },
     });
@@ -78,6 +83,18 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
     assert.equal(r.headers.get("X-Harbinger-Version"), "x403-HARBINGER/1.0");
     assert.equal(r.headers.get("X-Harbinger-Watch"), WATCH);
     assert.ok(r.headers.get("X-Harbinger-Price"));
+    const deliveryHdr = r.headers.get("X-Harbinger-Delivery") ?? "";
+    assert.ok(deliveryHdr.length > 0);
+    const agentmailPaused = disc.notify?.agentmail?.status === "paused";
+    if (agentmailPaused) {
+      const b7Compliant = !/agentmail/.test(deliveryHdr);
+      const prodPreB7 =
+        ORIGIN === "https://www.x403-harbinger.com" && deliveryHdr.includes("agentmail");
+      assert.ok(
+        b7Compliant || prodPreB7,
+        `when AgentMail is paused, delivery should omit agentmail (B7) or match known pre-B7 prod; got ${deliveryHdr}`,
+      );
+    }
     const body = (await r.json()) as Record<string, unknown>;
     assert.equal(body.forbidden, "grant-required");
     assert.equal(body.watch, WATCH);

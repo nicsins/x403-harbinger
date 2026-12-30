@@ -1,43 +1,77 @@
 {
   "document": "X403-HP-2",
-  "scheme": "hp2",
-  "keySource": "test-vectors/keys.json",
-  "eip191Note": "personal_sign hashes keccak256(UTF-8 bytes of 0x19 + 'Ethereum Signed Message:\\n' + decimalString(message.length) + messageUtf8). messageUtf8 is exactly hp2Message(); lines are LF-separated.",
-  "vectors": [
-    {
-      "id": "stream-basic",
-      "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
-      "txHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
-      "route": "/v1/stream",
-      "ts": 1700000000,
-      "messageUtf8": "X403-HP-2 grant\ntx: 0x1111111111111111111111111111111111111111111111111111111111111111\nroute: /v1/stream\nts: 1700000000",
-      "messageBytesHex": "0x19457468657265756d205369676e6564204d6573736167653a0a313139583430332d48502d32206772616e740a74783a203078313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131310a726f7574653a202f76312f73747265616d0a74733a2031373030303030303030",
-      "signature": "0x5880e80409bbfdb6de07133f539fccdf4a5b3c7407b28d285661bd232e07a499101472708e4540dd1c259205d5cd84b1599a411a6244fb861b1a75bc8330acc31c",
-      "expectedRecoveredAddress": "0xfcad0b19bb29d4674531d6f115237e16afce377c"
+  "schemes": {
+    "hp2": {
+      "note": "Legacy transition; message omits watch.",
+      "eip191Note": "personal_sign hashes keccak256(UTF-8 bytes of 0x19 + 'Ethereum Signed Message:\\n' + decimalString(message.length) + messageUtf8). Lines are LF-separated. messageUtf8 is exactly hp2Message().",
+      "vectors": [
+        {
+          "id": "stream-basic",
+          "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+          "txHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "route": "/v1/stream",
+          "ts": 1700000000,
+          "messageUtf8": "X403-HP-2 grant\ntx: 0x1111111111111111111111111111111111111111111111111111111111111111\nroute: /v1/stream\nts: 1700000000",
+          "messageBytesHex": "0x19457468657265756d205369676e6564204d6573736167653a0a313139583430332d48502d32206772616e740a74783a203078313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131310a726f7574653a202f76312f73747265616d0a74733a2031373030303030303030",
+          "signature": "0x5880e80409bbfdb6de07133f539fccdf4a5b3c7407b28d285661bd232e07a499101472708e4540dd1c259205d5cd84b1599a411a6244fb861b1a75bc8330acc31c",
+          "expectedRecoveredAddress": "0xfcad0b19bb29d4674531d6f115237e16afce377c"
+        },
+        {
+          "id": "patrol-strip-api",
+          "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+          "inputRoute": "/api/v1/patrol",
+          "txHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "route": "/v1/patrol",
+          "ts": 1700000001,
+          "messageUtf8": "X403-HP-2 grant\ntx: 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nroute: /v1/patrol\nts: 1700000001",
+          "messageBytesHex": "0x19457468657265756d205369676e6564204d6573736167653a0a313139583430332d48502d32206772616e740a74783a203078616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161610a726f7574653a202f76312f706174726f6c0a74733a2031373030303030303031",
+          "signature": "0x5ffd7bf55f9f0e463aa93c92cb7a89528381255adaf95ef65fbb8e1e0bc552353ad00895d88dfa831da04cc5024687c41a84bbe6e9068f4d09071b8ef4a6b9a91b",
+          "expectedRecoveredAddress": "0xfcad0b19bb29d4674531d6f115237e16afce377c"
+        },
+        {
+          "id": "hooks-mixed-case-tx",
+          "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+          "inputTxHash": "0xAbCdEfababababababababababababababababababababababababababababab",
+          "txHash": "0xabcdefababababababababababababababababababababababababababababab",
+          "route": "/v1/hooks",
+          "ts": 1731000000,
+          "messageUtf8": "X403-HP-2 grant\ntx: 0xabcdefababababababababababababababababababababababababababababab\nroute: /v1/hooks\nts: 1731000000",
+          "messageBytesHex": "0x19457468657265756d205369676e6564204d6573736167653a0a313138583430332d48502d32206772616e740a74783a203078616263646566616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261620a726f7574653a202f76312f686f6f6b730a74733a2031373331303030303030",
+          "signature": "0xb14525e484cf3be29b1f8d51ae98b7ad6b50462ac79399bf45fee0797d59e50264a1b47f81198a215750f0999babc1ed5af374ee313ca09e2fa5551507ef4cc01c",
+          "expectedRecoveredAddress": "0xfcad0b19bb29d4674531d6f115237e16afce377c"
+        }
+      ]
     },
-    {
-      "id": "patrol-strip-api",
-      "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
-      "inputRoute": "/api/v1/patrol",
-      "txHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "route": "/v1/patrol",
-      "ts": 1700000001,
-      "messageUtf8": "X403-HP-2 grant\ntx: 0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nroute: /v1/patrol\nts: 1700000001",
-      "messageBytesHex": "0x19457468657265756d205369676e6564204d6573736167653a0a313139583430332d48502d32206772616e740a74783a203078616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161610a726f7574653a202f76312f706174726f6c0a74733a2031373030303030303031",
-      "signature": "0x5ffd7bf55f9f0e463aa93c92cb7a89528381255adaf95ef65fbb8e1e0bc552353ad00895d88dfa831da04cc5024687c41a84bbe6e9068f4d09071b8ef4a6b9a91b",
-      "expectedRecoveredAddress": "0xfcad0b19bb29d4674531d6f115237e16afce377c"
-    },
-    {
-      "id": "hooks-mixed-case-tx",
-      "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
-      "inputTxHash": "0xAbCdEfababababababababababababababababababababababababababababab",
-      "txHash": "0xabcdefababababababababababababababababababababababababababababab",
-      "route": "/v1/hooks",
-      "ts": 1731000000,
-      "messageUtf8": "X403-HP-2 grant\ntx: 0xabcdefababababababababababababababababababababababababababababab\nroute: /v1/hooks\nts: 1731000000",
-      "messageBytesHex": "0x19457468657265756d205369676e6564204d6573736167653a0a313138583430332d48502d32206772616e740a74783a203078616263646566616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261626162616261620a726f7574653a202f76312f686f6f6b730a74733a2031373331303030303030",
-      "signature": "0xb14525e484cf3be29b1f8d51ae98b7ad6b50462ac79399bf45fee0797d59e50264a1b47f81198a215750f0999babc1ed5af374ee313ca09e2fa5551507ef4cc01c",
-      "expectedRecoveredAddress": "0xfcad0b19bb29d4674531d6f115237e16afce377c"
+    "hp2.1": {
+      "note": "Production; watch id in signed message.",
+      "eip191Note": "personal_sign hashes keccak256(UTF-8 bytes of 0x19 + 'Ethereum Signed Message:\\n' + decimalString(message.length) + messageUtf8). Lines are LF-separated. messageUtf8 is exactly hp21Message().",
+      "vectors": [
+        {
+          "id": "stream-watch-btc10",
+          "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+          "txHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+          "route": "/v1/stream",
+          "watchId": "w_btc_10_1h",
+          "ts": 1700000100,
+          "messageUtf8": "X403-HP-2.1 grant\ntx: 0x2222222222222222222222222222222222222222222222222222222222222222\nroute: /v1/stream\nwatch: w_btc_10_1h\nts: 1700000100",
+          "messageBytesHex": "0x19457468657265756d205369676e6564204d6573736167653a0a313430583430332d48502d322e31206772616e740a74783a203078323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232320a726f7574653a202f76312f73747265616d0a77617463683a20775f6274635f31305f31680a74733a2031373030303030313030",
+          "signature": "0xca6d9c1913ec0596c9d9a1a84934f63efcfba47af515789e164e221750f80a483fa6da00463b5db20d1621cba03ffeae400051389e37c01fa9654391e0eb1d1c1b",
+          "expectedRecoveredAddress": "0xfcad0b19bb29d4674531d6f115237e16afce377c"
+        },
+        {
+          "id": "patrol-watch-fx",
+          "signer": "0xfcad0b19bb29d4674531d6f115237e16afce377c",
+          "txHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+          "route": "/v1/patrol",
+          "watchId": "w_fx_dollar_bid",
+          "ts": 1700000101,
+          "messageUtf8": "X403-HP-2.1 grant\ntx: 0x3333333333333333333333333333333333333333333333333333333333333333\nroute: /v1/patrol\nwatch: w_fx_dollar_bid\nts: 1700000101",
+          "messageBytesHex": "0x19457468657265756d205369676e6564204d6573736167653a0a313434583430332d48502d322e31206772616e740a74783a203078333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333330a726f7574653a202f76312f706174726f6c0a77617463683a20775f66785f646f6c6c61725f6269640a74733a2031373030303030313031",
+          "signature": "0x9f3b68bc2686d3e1b3ea2019d6ad9c319421dc9a740f6937bcb1bc1519bce5835234a6e412bb4cd7d4552fb04ef139fca79f95d8af426dffbe9d1f813c6eaec61b",
+          "expectedRecoveredAddress": "0xfcad0b19bb29d4674531d6f115237e16afce377c"
+        }
+      ]
     }
-  ]
+  },
+  "keySource": "test-vectors/keys.json"
 }

@@ -69,7 +69,17 @@ For **verification only**, the server also credits USDC sent to configured **leg
 
 ## 5. Grants (X403-HP-2)
 
+New integrations **MUST** use **hp2.1** (watch id in the signed message). **hp2** remains accepted during a transition window (see §5.8).
+
 ### 5.1 Form
+
+**Production (hp2.1):**
+
+```
+hp2.1.<txHash>.<unixSeconds>.<eip191Signature>
+```
+
+**Legacy transition (hp2):**
 
 ```
 hp2.<txHash>.<unixSeconds>.<eip191Signature>
@@ -77,11 +87,23 @@ hp2.<txHash>.<unixSeconds>.<eip191Signature>
 
 - `txHash`: 32-byte hex (any case; normalized lowercase in the signed message).
 - `unixSeconds`: signing time; skew window **300 s** (±5 minutes).
-- `signature`: `0x`-prefixed hex. **EOA** `personal_sign` is 65 bytes; **ERC-1271** / **ERC-6492** wallet signatures may be longer (wire form allows up to **4096** bytes).
+- `signature`: `0x`-prefixed hex. **EOA** `personal_sign` is 65 bytes; **ERC-1271** / **ERC-6492** wallet signatures may be longer (wire form allows up to **4096** bytes). The prefix is **RECOMMENDED** (optional on the wire).
 
-### 5.2 Signed message (UTF-8)
+### 5.2 Signed message — hp2.1 (UTF-8)
 
 The signer **MUST** `personal_sign` exactly this string (LF newlines, no trailing newline after `ts`):
+
+```
+X403-HP-2.1 grant
+tx: <txHash lowercase>
+route: <canonical path, no /api prefix>
+watch: <X-Harbinger-Watch id>
+ts: <unixSeconds>
+```
+
+`route` **MUST** be the pathname of the HTTP request being authorized, with any leading `/api` stripped (`/api/v1/stream` → `/v1/stream`). `watch` **MUST** match the `X-Harbinger-Watch` header on the same request.
+
+### 5.2.1 Signed message — hp2 legacy (UTF-8)
 
 ```
 X403-HP-2 grant
@@ -90,7 +112,7 @@ route: <canonical path, no /api prefix>
 ts: <unixSeconds>
 ```
 
-`route` **MUST** be the pathname of the HTTP request being authorized, with any leading `/api` stripped (`/api/v1/stream` → `/v1/stream`).
+hp2 does **not** include `watch` in the signature. Servers **MUST NOT** allow a bound tx grant to be presented on a different watch. An unbound hp2 grant **MAY** bind on first redemption (first-watch semantics); integrators **SHOULD** migrate to hp2.1 to prevent pre-bind watch hijack.
 
 **Watch id is not part of the signed message.** Binding happens at redemption time via server-side state (§5.5). **Watch precedence** (first value wins in each chain):
 
@@ -100,9 +122,9 @@ ts: <unixSeconds>
 | `POST /v1/hooks` | JSON `watchId` if string, else `X-Harbinger-Watch` header (no `?watch=` on this route) |
 | `POST /v1/patrol` | `X-Harbinger-Watch` header, else default `w_btc_10_1h` |
 
-If header and query/body disagree, the first entry in the chain above is authoritative. Implementers **SHOULD** treat watch rebinding across watches with the same payment as a known limitation (`QA-CHECKLIST.md`).
+If header and query/body disagree, the first entry in the chain above is authoritative. Servers **MUST NOT** allow a bound tx grant on a different watch after first redemption. Pre-bind watch hijack remains a known limitation for unbound hp2 grants; migrate to hp2.1 (`QA-CHECKLIST.md`).
 
-### 5.3 EIP-191 canonicalization (hp2)
+### 5.3 EIP-191 canonicalization (hp2 / hp2.1)
 
 Let `M` be the UTF-8 bytes of the message in §5.2. The hash signed by `personal_sign` is:
 
@@ -114,9 +136,9 @@ There is **no** extra NUL or newline beyond what appears inside `M`. Test vector
 
 The signer **MUST** be a **payer** from §2: an address whose USDC transfers to `payTo` in `txHash` sum to at least the watch `priceUsdc`. The server verifies **EOA**, **ERC-1271**, and **ERC-6492** signatures via the chain RPC.
 
-### 5.4 hp2 request gates
+### 5.4 hp2 / hp2.1 request gates
 
-For each **new** hp2 header the server:
+For each **new** hp2 or hp2.1 header the server:
 
 1. **MUST** reject timestamps outside ±300 s (`grant-stale`).
 2. **MUST** verify the signature over `route` (`grant-bad-signature`).
@@ -142,7 +164,7 @@ A settled tx is **prepaid credit** on the **first** watch id presented with a su
 
 ### 5.6 hp1 (deprecated)
 
-`hp1.<txHash>` (unsigned bearer hash) is accepted only until `HP1_SUNSET` (default `2026-11-04T00:00:00Z`), then `grant-hp1-deprecated`. New integrations **MUST** use hp2 only.
+`hp1.<txHash>` (unsigned bearer hash) is accepted only until `HP1_SUNSET` (default `2026-11-04T00:00:00Z`), then `grant-hp1-deprecated`. New integrations **MUST** use hp2.1 (hp2 accepted during transition per §5.8).
 
 Demo token `hp1.demo` is disabled on production unless `ALLOW_DEMO_GRANT=1`. It is not part of this specification.
 
@@ -152,11 +174,26 @@ Demo token `hp1.demo` is disabled on production unless `ALLOW_DEMO_GRANT=1`. It 
 |---|---|---|
 | Grant binding | `harbinger:grant:<txHash>` | JSON: `watchId`, `quota`, `used`, `expiresAt`, `paidAtomic`. Written on first redemption; **never deleted**. |
 | hp2 nonce | `harbinger:hp2nonce:<tx>:<sig>` | `SET NX` with TTL **600 s** for single-use headers. |
+| Crawl tx seen | `harbinger:crawltx:<txHash>` | `SET` after successful watch-less crawl verification (shared across instances). |
+| hp2 legacy metric | `harbinger:metrics:hp2_legacy_uses` | `INCR` on each legacy hp2 redemption (telemetry for retirement). |
 | Monitor | `harbinger:mon:*` | Pending monitors and hook outbox. |
 
 **Production:** When `KV_REST_API_URL` + `KV_REST_API_TOKEN` (or Upstash equivalents) are set, redemption and fire **MUST** use a single Lua `EVAL` per transition (atomic across instances). **Without** that store, production **MUST** return **503** `grant-store-unavailable` unless `GRANT_STORE=memory` is explicitly set (non-atomic; not safe at scale).
 
 **Race handling:** Concurrent polls that fire the same monitor **MUST** consume at most one quota unit; terminal states are idempotent.
+
+### 5.8 hp2 → hp2.1 transition
+
+| Rule | Behavior |
+|---|---|
+| hp2.1 | **MUST** verify `watch` in the signed message matches `X-Harbinger-Watch`. |
+| hp2 (legacy) | **MUST** still verify route + payer signature. **MUST** reject if binding exists for another watch. **MAY** bind on first redemption when unbound. |
+| Telemetry | Each legacy hp2 acceptance **SHOULD** increment `harbinger:metrics:hp2_legacy_uses` and emit a structured log (`harbinger.grant.hp2_legacy`) without full signatures or secrets. |
+| Retirement | When legacy use reaches zero for a sustained window, hp2 **MAY** be deprecated in a future spec revision. |
+
+**Discovery (`grant` in `/.well-known/harbinger` and 403 challenges):** `grant.scheme` **MUST** remain `hp2` for backward compatibility. Servers **MUST** add (not replace) `grant.schemes`, `grant.preferred` (`hp2.1`), `grant.hp21` (form + signature template), and `grant.transition.hp2` (deprecation note **without** a sunset date until announced).
+
+Wire protocol version `x403-HARBINGER/1.0` is **unchanged**: hp2.1 is a grant-string extension under document **X403-HP-2**, not a new HTTP version.
 
 ```mermaid
 stateDiagram-v2
@@ -219,7 +256,7 @@ sequenceDiagram
 | `X-Harbinger-Correlation` | Response | On fire/no-move | Pearson value or `n/a` |
 | `X-Harbinger-Advantage-Window` | Response | Challenge/fire | Catalog `advantageMs` as string |
 | `X-Harbinger-Price` | Response | Challenge | e.g. `0.22 USDC` |
-| `X-Harbinger-Delivery` | Response | Challenge/fire | Comma-separated rails |
+| `X-Harbinger-Delivery` | Response | Challenge/fire | Comma-separated **live** rails on this edge (omit paused rails, e.g. AgentMail when `notify.agentmail.status` is `paused`) |
 | `X-Harbinger-Crawl` | Request | Crawl mode | `1` for grant-gated crawl reads |
 | `X-Harbinger-Signature` | Response (webhook) | On POST | `sha256=<hmac-hex>` body MAC |
 

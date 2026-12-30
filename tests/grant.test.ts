@@ -252,9 +252,21 @@ describe("demo + fake hex (cut #3 behaviour kept)", () => {
 
 describe("store selection + failure", () => {
   test("production without a durable store -> 503 grant-store-unavailable (fail closed)", async () => {
-    const r = await checkGrant(g(REAL_TX), W10.id, W10, { consume: true, now: T0 });
-    assert.deepEqual([!r.ok && r.status, !r.ok && r.reason], [503, "grant-store-unavailable"]);
-    assert.equal(grantStoreFromEnv({ VERCEL_ENV: "production" }), null);
+    const isolate = withEnv({
+      VERCEL_ENV: "production",
+      GRANT_STORE: undefined,
+      KV_REST_API_URL: undefined,
+      KV_REST_API_TOKEN: undefined,
+      UPSTASH_REDIS_REST_URL: undefined,
+      UPSTASH_REDIS_REST_TOKEN: undefined,
+    });
+    try {
+      const r = await checkGrant(g(REAL_TX), W10.id, W10, { consume: true, now: T0 });
+      assert.deepEqual([!r.ok && r.status, !r.ok && r.reason], [503, "grant-store-unavailable"]);
+      assert.equal(grantStoreFromEnv({ VERCEL_ENV: "production" }), null);
+    } finally {
+      isolate();
+    }
   });
   test("demo still 403 (not 503) on prod without store", async () => {
     const r = await checkGrant("hp1.demo", W10.id, W10, { consume: true });
@@ -274,6 +286,9 @@ describe("store selection + failure", () => {
       redeem: async () => { throw new Error("down"); },
       claimNonce: async () => { throw new Error("down"); },
       coverUntil: async () => { throw new Error("down"); },
+      hasCrawlTx: async () => { throw new Error("down"); },
+      markCrawlTx: async () => { throw new Error("down"); },
+      incrHp2LegacyUse: async () => { throw new Error("down"); },
     };
     const grant = await mintHp2Grant(REAL_TX, "/v1/stream", Math.floor(T0 / 1000));
     const r = await checkGrant(grant, W10.id, W10, {

@@ -18,6 +18,10 @@ function hp2Message(txHash, route, ts) {
   return `X403-HP-2 grant\ntx: ${txHash.toLowerCase()}\nroute: ${p}\nts: ${ts}`;
 }
 
+function hp21Message(txHash, route, watchId, ts) {
+  return `X403-HP-2.1 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nwatch: ${watchId}\nts: ${ts}`;
+}
+
 function eip191PayloadUtf8(message) {
   const msgBytes = Buffer.from(message, "utf8");
   const prefix = Buffer.from(`\x19Ethereum Signed Message:\n${msgBytes.length}`, "utf8");
@@ -35,34 +39,53 @@ function ethAddressFromPub(pub) {
   return "0x" + Buffer.from(keccak256(pub.toRawBytes(false).slice(1)).slice(-20)).toString("hex");
 }
 
+function expectedMessage(v) {
+  if (v.watchId) return hp21Message(v.txHash, v.route, v.watchId, v.ts);
+  return hp2Message(v.txHash, v.route, v.ts);
+}
+
+function allVectors() {
+  if (doc.schemes) {
+    const out = [];
+    for (const scheme of Object.keys(doc.schemes)) {
+      for (const v of doc.schemes[scheme].vectors) out.push({ scheme, ...v });
+    }
+    return out;
+  }
+  return (doc.vectors ?? []).map((v) => ({ scheme: doc.scheme ?? "hp2", ...v }));
+}
+
 let failed = 0;
-for (const v of doc.vectors) {
-  if (v.inputRoute) {
-    const fromInput = hp2Message(v.txHash, v.inputRoute, v.ts);
-    if (fromInput !== v.messageUtf8) {
-      console.error(`FAIL ${v.id}: inputRoute normalization mismatch`);
-      failed++;
-      continue;
+const list = allVectors();
+for (const v of list) {
+  if (v.scheme === "hp2" || !v.watchId) {
+    if (v.inputRoute) {
+      const fromInput = hp2Message(v.txHash, v.inputRoute, v.ts);
+      if (fromInput !== v.messageUtf8) {
+        console.error(`FAIL ${v.scheme} ${v.id}: inputRoute normalization mismatch`);
+        failed++;
+        continue;
+      }
+    }
+    if (v.inputTxHash) {
+      const fromTx = hp2Message(v.inputTxHash, v.route, v.ts);
+      if (fromTx !== v.messageUtf8) {
+        console.error(`FAIL ${v.scheme} ${v.id}: inputTxHash case normalization mismatch`);
+        failed++;
+        continue;
+      }
     }
   }
-  if (v.inputTxHash) {
-    const fromTx = hp2Message(v.inputTxHash, v.route, v.ts);
-    if (fromTx !== v.messageUtf8) {
-      console.error(`FAIL ${v.id}: inputTxHash case normalization mismatch`);
-      failed++;
-      continue;
-    }
-  }
-  const expected = hp2Message(v.txHash, v.route, v.ts);
+  const expected = expectedMessage(v);
   if (v.messageUtf8 !== expected) {
-    console.error(`FAIL ${v.id}: messageUtf8 mismatch`);
+    console.error(`FAIL ${v.scheme} ${v.id}: messageUtf8 mismatch`);
     failed++;
     continue;
   }
   const payload = eip191PayloadUtf8(expected);
   const wantHex = "0x" + payload.toString("hex");
   if (v.messageBytesHex.toLowerCase() !== wantHex.toLowerCase()) {
-    console.error(`FAIL ${v.id}: messageBytesHex mismatch`);
+    console.error(`FAIL ${v.scheme} ${v.id}: messageBytesHex mismatch`);
     failed++;
     continue;
   }
@@ -74,21 +97,21 @@ for (const v of doc.vectors) {
     const pub = sigObj.recoverPublicKey(digest);
     const ethAddr = ethAddressFromPub(pub);
     if (ethAddr.toLowerCase() !== v.expectedRecoveredAddress.toLowerCase()) {
-      console.error(`FAIL ${v.id}: recovered ${ethAddr} expected ${v.expectedRecoveredAddress}`);
+      console.error(`FAIL ${v.scheme} ${v.id}: recovered ${ethAddr} expected ${v.expectedRecoveredAddress}`);
       failed++;
       continue;
     }
     if (!verify(sigObj, digest, pub)) {
-      console.error(`FAIL ${v.id}: verify failed`);
+      console.error(`FAIL ${v.scheme} ${v.id}: verify failed`);
       failed++;
       continue;
     }
-    console.log(`OK ${v.id}`);
+    console.log(`OK ${v.scheme} ${v.id}`);
   } catch (e) {
-    console.error(`FAIL ${v.id}:`, e);
+    console.error(`FAIL ${v.scheme} ${v.id}:`, e);
     failed++;
   }
 }
 
 if (failed) process.exit(1);
-console.log(`All ${doc.vectors.length} vectors passed.`);
+console.log(`All ${list.length} vectors passed.`);

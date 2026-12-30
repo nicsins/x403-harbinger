@@ -72,6 +72,16 @@ export type Watch = {
   hot?: boolean;
 };
 
+/** Delivery rails in challenges and fire bodies — only rails live on this edge. */
+export function liveDeliveries(watch: Watch): DeliveryRail[] {
+  return watch.deliveries.filter((d) => {
+    if (d === "sse") return paidStreamLive();
+    if (d === "webhook") return paidHooksLive();
+    if (d === "agentmail") return paidAgentmailLive();
+    return true;
+  });
+}
+
 export const MAIL_WATCHES: Watch[] = [
   {
     id: "w_eth_funding",
@@ -163,7 +173,7 @@ export const SERVICES = [
     kind: "notify",
     price: "0.02-0.22 USDC",
     crawls24h: 1840,
-    note: "Grant-required event stream. 403 until hp1.",
+    note: "Grant-required event stream. 403 until grant.",
   },
   {
     id: "svc_agency",
@@ -374,7 +384,7 @@ export function wellKnown(origin: string) {
     grant: grantAdvert(H.grant),
     spec: `${origin}/spec`,
     citation:
-      'nicsins, "Harbinger: Agent Grant and Notification Protocol", X403-HP-1, x403-HARBINGER/1.0, September 2026.',
+      'nicsins, "Harbinger: Agent Grant and Notification Protocol", X403-HP-2 (v1.1), x403-HARBINGER/1.0, December 2026.',
   };
 }
 
@@ -410,8 +420,9 @@ export function challengeResponse(
     network: NETWORK,
     payTo: PAY_TO,
     grant: grantAdvert(H.grant),
-    delivery: watch.deliveries,
+    delivery: liveDeliveries(watch),
   };
+  const activeDelivery = liveDeliveries(watch).join(",");
   return new Response(JSON.stringify(body, null, 2), {
     status: 403,
     headers: {
@@ -423,7 +434,7 @@ export function challengeResponse(
       [H.event]: event,
       [H.price]: body.price,
       [H.advantage]: String(watch.advantageMs),
-      [H.delivery]: watch.deliveries.join(","),
+      [H.delivery]: activeDelivery,
       "cache-control": "no-store",
     },
   });
