@@ -18,7 +18,15 @@ function runTest(label) {
   const r = spawnSync(
     process.execPath,
     ["--import", "tsx", "--test", testRel],
-    { cwd: root, encoding: "utf8", env: { ...process.env, HARBINGER_SKIP_LIVE: "1" } },
+    {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        HARBINGER_SKIP_LIVE: "1",
+        HP1_SUNSET: process.env.HP1_SUNSET || "2099-01-01T00:00:00Z",
+      },
+    },
   );
   console.log(`\n--- ${label} (exit ${r.status}) ---\n${r.stdout}${r.stderr}`);
   return r.status === 0;

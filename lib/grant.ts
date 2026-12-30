@@ -9,6 +9,7 @@
 import { createPublicClient, http, type Hex } from "viem";
 import { base } from "viem/chains";
 import { LEGACY_PAY_TO, TREASURY_ADDRESS, legacyMaxBlock } from "./treasury";
+import { nowMs } from "./clock";
 import { grantStoreFromEnv, type GrantBinding, type GrantStore } from "./grant-store";
 
 export const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -307,12 +308,13 @@ export async function isValidGrant(
   const signed = parseSignedGrant(g);
   const txHash = parseTxGrant(g);
   if (!txHash) return false;
-  if (!signed && Date.now() >= hp1Sunset()) return false;
-  if (signed && Math.abs(Date.now() - signed.ts * 1000) > HP2_MAX_SKEW_MS) return false;
-
   const store = opts?.store === undefined ? grantStoreFromEnv() : opts.store;
   const env = process.env;
   if (!store && env.VERCEL_ENV === "production" && env.GRANT_STORE !== "memory") return false;
+
+  const now = nowMs();
+  if (!signed && now >= hp1Sunset()) return false;
+  if (signed && Math.abs(now - signed.ts * 1000) > HP2_MAX_SKEW_MS) return false;
 
   const minUsdc = opts?.minUsdc ?? MIN_GRANT_USDC;
   if (store && (await store.hasCrawlTx(txHash))) return true;
@@ -411,7 +413,7 @@ export async function checkGrant(
 
   const store = opts.store === undefined ? grantStoreFromEnv() : opts.store;
   if (!store) return deny(503, "grant-store-unavailable", { txHash: tx });
-  const now = opts.now ?? Date.now();
+  const now = opts.now ?? nowMs();
 
   if (!opts.internal) {
     if (!signedGrant && now >= hp1Sunset()) return deny(403, "grant-hp1-deprecated", { txHash: tx });

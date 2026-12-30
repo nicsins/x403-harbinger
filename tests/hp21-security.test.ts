@@ -125,7 +125,7 @@ describe("crawl grant shared across instances (Upstash)", () => {
       const second = await isValidGrant(raw, { store: storeB });
       assert.equal(second, true);
       assert.equal(rpc.calls.length, rpcAfterFirst);
-      assert.equal(redis.get(`${CRAWL_TX_KEY_PREFIX}${CTX}`), "1");
+      assert.equal(redis.get(`${CRAWL_TX_KEY_PREFIX}${CTX.toLowerCase()}`), "1");
     } finally {
       unmock();
     }
