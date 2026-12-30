@@ -233,7 +233,7 @@ export class UpstashGrantStore implements GrantStore {
     };
   }
 
-  async claimNonce(key: string, ttlMs: number): Promise<boolean> {
+  async claimNonce(key: string, ttlMs: number, _now?: number): Promise<boolean> {
     const r = await this.cmd(["SET", NONCE_KEY_PREFIX + key.toLowerCase(), "1", "NX", "PX", Math.max(1, Math.round(ttlMs))]);
     return r === "OK";
   }

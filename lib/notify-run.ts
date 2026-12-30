@@ -459,6 +459,21 @@ function quotaSpent(check: OkCheck): boolean {
   return check.kind === "tx" && check.binding.used >= check.binding.quota;
 }
 
+/** Concurrent polls: one may fire and spend the grant while the other is still in gateGrant. */
+async function renderTerminalMonitorIfAny(
+  request: Request,
+  watch: Watch,
+  check: OkCheck,
+  store: MonitorStore,
+): Promise<Response | null> {
+  const grantKey = check.kind === "tx" ? check.txHash : "demo";
+  const existing = await store.findByGrant(grantKey, watch.id);
+  if (existing && (existing.status === "fired" || existing.status === "no-move")) {
+    return render(request, watch, check, existing);
+  }
+  return null;
+}
+
 async function withStore<T>(fn: (store: MonitorStore) => Promise<T>): Promise<T | Response> {
   const store = monitorStoreFromEnv();
   if (!store) return storeUnavailable();
@@ -501,9 +516,15 @@ export async function handleStream(request: Request): Promise<Response> {
       return render(request, gate.watch, check, step.monitor);
     }
     if (quotaSpent(check) && !renew) {
+      const terminal = await renderTerminalMonitorIfAny(request, gate.watch, check, store);
+      if (terminal) return terminal;
       return denyResponse(gate.watch, check, "exhausted");
     }
-    if (quotaSpent(check) && renew) return denyResponse(gate.watch, check, "exhausted");
+    if (quotaSpent(check) && renew) {
+      const terminal = await renderTerminalMonitorIfAny(request, gate.watch, check, store);
+      if (terminal) return terminal;
+      return denyResponse(gate.watch, check, "exhausted");
+    }
     const opened = await openOrResume("stream", gate.watch, book, check, store, renew);
     if ("problem" in opened) return opened.problem;
     if (opened.created) return render(request, gate.watch, check, opened.monitor);
