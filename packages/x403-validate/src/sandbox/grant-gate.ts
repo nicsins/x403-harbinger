@@ -43,6 +43,8 @@ export type MutantDefects = {
   allowWatchRebind?: boolean;
   /** Mutant: treat expired binding rebinding as fresh credit on a new watch. */
   reviveExpiredOnRebind?: boolean;
+  /** Mutant: never treat bindings as expired. */
+  neverExpireBindings?: boolean;
   wrongPayToInDiscovery?: string;
   badWebhookHmac?: boolean;
   allowStaleTs?: boolean;
@@ -184,6 +186,13 @@ export async function checkGrantSandbox(
       await mem.patchBinding?.(tx, { watchId: watch.id });
       existing = { ...existing, watchId: watch.id };
     }
+  }
+  if (defects.neverExpireBindings && existing && now > existing.expiresAt) {
+    const mem = store as GrantStore & { patchBinding?: (t: string, p: Partial<GrantBinding>) => Promise<void> };
+    await mem.patchBinding?.(tx, {
+      expiresAt: now + GRANT_POLICY[watch.billing].ttlMs,
+    });
+    existing = (await store.get(tx)) ?? existing;
   }
   const bindWatch = defects.skipWatchBinding && existing ? "w_other_mutant" : watch.id;
   const r = await store.redeem(tx, bindWatch, now, consume, proposal);

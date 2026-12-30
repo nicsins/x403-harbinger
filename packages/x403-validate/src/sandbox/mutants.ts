@@ -131,7 +131,13 @@ export const MUTANTS: Mutant[] = [
     id: "short-ttl",
     description: "Bindings expire immediately",
     defects: { shortBindingTtlMs: 1 },
-    targets: ["sandbox.binding.expiry-24h-grace", "sandbox.forfeit.no-rebind"],
+    targets: ["sandbox.forfeit.no-rebind"],
+  },
+  {
+    id: "never-expire",
+    description: "Bindings ignore TTL after 24h",
+    defects: { neverExpireBindings: true },
+    targets: ["sandbox.binding.expiry-24h-grace"],
   },
   {
     id: "no-renew-spawn",

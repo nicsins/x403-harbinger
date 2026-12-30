@@ -24,6 +24,7 @@ export type CheckResult = {
 };
 
 import type { SandboxHandle } from "../sandbox/server.js";
+import type { MutantDefects } from "../sandbox/grant-gate.js";
 
 export type CheckContext = {
   specVersion: string;
@@ -32,6 +33,8 @@ export type CheckContext = {
   clock: () => number;
   sandboxOrigin?: string;
   sandbox?: SandboxHandle;
+  /** When set, each check spawns an isolated sandbox with these defects (mutation suite). */
+  sandboxDefects?: MutantDefects;
   fetchLive?: (path: string, init?: RequestInit) => Promise<Response>;
 };
 

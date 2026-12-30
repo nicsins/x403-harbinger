@@ -35,7 +35,8 @@ export async function withSandbox(
     await fn(ctx.sandbox);
     return ctx.sandbox;
   }
-  const sb = await startSandbox(defects ? { defects } : {});
+  const mergedDefects = defects ?? ctx.sandboxDefects;
+  const sb = await startSandbox(mergedDefects ? { defects: mergedDefects } : {});
   try {
     await fn(sb);
   } finally {
