@@ -69,6 +69,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <div className="wrap">
               <p>X403-HP-1 · urn:x403:harbinger:1.0 · HTTP 403 until grant</p>
               <p className="mono">You'll be back. The window doesn't wait.</p>
+              <p><a href="https://nicsins.github.io/agentic-commerce-deep-dive/">Agentic Commerce Deep Dive</a></p>
             </div>
           </footer>
         </div>
