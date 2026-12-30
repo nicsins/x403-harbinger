@@ -16,7 +16,9 @@
     "test:security-regression": "node scripts/prove-security-regression.mjs",
     "vectors:generate": "node test-vectors/generate.mjs",
     "vectors:verify": "node test-vectors/verify.mjs",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "validate": "npm run validate --prefix packages/x403-validate",
+    "validate:all": "npm run validate:all --prefix packages/x403-validate"
   },
   "dependencies": {
     "next": "15.5.31",

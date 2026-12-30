@@ -1,0 +1,46 @@
+/**
+ * Copyright (c) 2026 nicsins, kwizzlesurp, and Grokzilla. All rights reserved.
+ * UNLICENSED — see LICENSE in this package.
+ */
+export type SpecLevel = "MUST" | "SHOULD" | "MAY";
+export type CheckStatus = "pass" | "fail" | "skip" | "n/a";
+export type RunKind = "live" | "sandbox" | "static";
+
+export type CheckEvidence = {
+  summary: string;
+  request?: string;
+  response?: string;
+  detail?: string;
+};
+
+export type CheckResult = {
+  id: string;
+  specSection: string;
+  level: SpecLevel;
+  status: CheckStatus;
+  run: RunKind;
+  reasonCode?: string;
+  evidence?: CheckEvidence;
+};
+
+import type { SandboxHandle } from "../sandbox/server.js";
+
+export type CheckContext = {
+  specVersion: string;
+  mode: "sandbox" | "server" | "client" | "static";
+  target: string;
+  clock: () => number;
+  sandboxOrigin?: string;
+  sandbox?: SandboxHandle;
+  fetchLive?: (path: string, init?: RequestInit) => Promise<Response>;
+};
+
+export type RegisteredCheck = {
+  id: string;
+  specSection: string;
+  level: SpecLevel;
+  specVersions: string[];
+  /** Mutant ids that must fail this check (filled by mutation suite). */
+  killedByMutants?: string[];
+  run: (ctx: CheckContext) => Promise<CheckResult>;
+};

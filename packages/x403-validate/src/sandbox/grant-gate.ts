@@ -1,0 +1,144 @@
+/**
+ * Copyright (c) 2026 nicsins, kwizzlesurp, and Grokzilla. All rights reserved.
+ * UNLICENSED — see LICENSE in this package.
+ */
+import { HP2_MAX_SKEW_MS, HP2_NONCE_TTL_MS } from "../constants.js";
+import {
+  grantExpiresAt,
+  grantQuota,
+  hp2Message,
+  parseHp2Grant,
+  parseTxGrant,
+  recoverHp2Signer,
+  usdcAtomic,
+  type GrantWatch,
+} from "../grant/hp2.js";
+import type { GrantBinding, GrantStore } from "./store.js";
+import type { PaymentVerifier } from "./payment-verifier.js";
+
+export type GrantDenyReason =
+  | "grant-required"
+  | "insufficient-payment"
+  | "grant-bound-to-other-watch"
+  | "grant-expired"
+  | "grant-exhausted"
+  | "watch-required"
+  | "unknown-watch"
+  | "grant-stale"
+  | "grant-bad-signature"
+  | "grant-replayed"
+  | "grant-route-required";
+
+export type GrantCheck =
+  | { ok: true; txHash: string; binding: GrantBinding }
+  | { ok: false; status: 400 | 403; reason: GrantDenyReason; txHash?: string };
+
+export type MutantDefects = {
+  allowUppercaseTxInMessage?: boolean;
+  wrongSigningRoute?: string;
+  skipNonceClaim?: boolean;
+  acceptReplay?: boolean;
+  skipWatchBinding?: boolean;
+  allowWatchRebind?: boolean;
+  wrongPayToInDiscovery?: string;
+  badWebhookHmac?: boolean;
+  allowStaleTs?: boolean;
+  allowWatchRebind?: boolean;
+  allowUnpaidAccess?: boolean;
+  neverNoMove?: boolean;
+};
+
+export async function checkGrantSandbox(
+  raw: string | null,
+  watchId: string | null,
+  watch: GrantWatch | null,
+  route: string,
+  now: number,
+  store: GrantStore,
+  payer: PaymentVerifier,
+  payTo: string,
+  consume: boolean,
+  defects: MutantDefects = {},
+): Promise<GrantCheck> {
+  const g = (raw ?? "").trim();
+  if (!g) return { ok: false, status: 403, reason: "grant-required" };
+
+  const hp2 = parseHp2Grant(g);
+  const txHash = parseTxGrant(g);
+  if (!txHash) return { ok: false, status: 403, reason: "grant-required" };
+
+  if (!watchId?.trim()) return { ok: false, status: 400, reason: "watch-required" };
+  if (!watch) return { ok: false, status: 400, reason: "unknown-watch" };
+
+  const tx = txHash.toLowerCase();
+
+  if (hp2) {
+    if (!route) return { ok: false, status: 403, reason: "grant-route-required", txHash: tx };
+    if (!defects.allowStaleTs && Math.abs(now - hp2.ts * 1000) > HP2_MAX_SKEW_MS) {
+      return { ok: false, status: 403, reason: "grant-stale", txHash: tx };
+    }
+    const signRoute = defects.wrongSigningRoute ?? route;
+    const msgTx = defects.allowUppercaseTxInMessage ? hp2.txHash : tx;
+    const message = hp2Message(msgTx, signRoute, hp2.ts);
+    const payers = await payer.payers(tx, payTo, usdcAtomic(watch.priceUsdc));
+    if (!payers.length) {
+      const paid = await payer.usdcPaid(tx, payTo, usdcAtomic(watch.priceUsdc));
+      return {
+        ok: false,
+        status: 403,
+        reason: paid === null || paid <= BigInt(0) ? "grant-required" : "insufficient-payment",
+        txHash: tx,
+      };
+    }
+    let signed = false;
+    for (const p of payers) {
+      const recovered = await recoverHp2Signer(message, hp2.signature);
+      if (recovered === p.toLowerCase()) {
+        signed = true;
+        break;
+      }
+    }
+    if (!signed) return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
+    if (!defects.skipNonceClaim && !defects.acceptReplay) {
+      const fresh = await store.claimNonce(`${tx}:${hp2.signature}`, HP2_NONCE_TTL_MS);
+      if (!fresh) return { ok: false, status: 403, reason: "grant-replayed", txHash: tx };
+    }
+  }
+
+  let existing = await store.get(tx);
+  let proposal: GrantBinding | undefined;
+  if (!existing) {
+    const paid = await payer.usdcPaid(tx, payTo, usdcAtomic(watch.priceUsdc));
+    if (paid === null || paid <= BigInt(0)) return { ok: false, status: 403, reason: "grant-required", txHash: tx };
+    if (paid < usdcAtomic(watch.priceUsdc)) {
+      return { ok: false, status: 403, reason: "insufficient-payment", txHash: tx };
+    }
+    proposal = {
+      watchId: defects.skipWatchBinding ? "__mutant_unbound__" : watch.id,
+      quota: grantQuota(watch, paid),
+      used: 0,
+      boundAt: now,
+      expiresAt: grantExpiresAt(now, watch),
+      paidAtomic: paid.toString(),
+    };
+    if (defects.skipWatchBinding) proposal.watchId = watch.id;
+  }
+
+  if (defects.allowWatchRebind && existing && existing.watchId !== watch.id) {
+    const mem = store as GrantStore & { patchBinding?: (t: string, p: Partial<GrantBinding>) => Promise<void> };
+    await mem.patchBinding?.(tx, { watchId: watch.id });
+    existing = { ...existing, watchId: watch.id };
+  }
+  const bindWatch = defects.skipWatchBinding && existing ? "w_other_mutant" : watch.id;
+  const r = await store.redeem(tx, bindWatch, now, consume, proposal);
+  if (r.ok) return { ok: true, txHash: tx, binding: r.binding };
+  const reason: GrantDenyReason =
+    r.reason === "watch-mismatch"
+      ? "grant-bound-to-other-watch"
+      : r.reason === "expired"
+        ? "grant-expired"
+        : r.reason === "exhausted"
+          ? "grant-exhausted"
+          : "grant-required";
+  return { ok: false, status: 403, reason, txHash: tx };
+}

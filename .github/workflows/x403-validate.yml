@@ -1,0 +1,29 @@
+name: x403-validate
+
+on:
+  push:
+    paths:
+      - "packages/x403-validate/**"
+      - "test-vectors/**"
+      - "lib/grant.ts"
+      - ".github/workflows/x403-validate.yml"
+  pull_request:
+    paths:
+      - "packages/x403-validate/**"
+      - "test-vectors/**"
+      - "lib/grant.ts"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install root (viem for lib/grant cross-check)
+        run: npm ci
+      - name: x403-validate suite
+        working-directory: packages/x403-validate
+        run: npm run validate:all

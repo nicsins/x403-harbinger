@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "x403-validate-report/1",
+  "title": "x403 validate report",
+  "type": "object",
+  "required": ["$schema", "toolVersion", "specVersion", "target", "mode", "timestamp", "checks", "counts", "contentHash"],
+  "properties": {
+    "$schema": { "const": "x403-validate-report/1" },
+    "toolVersion": { "type": "string" },
+    "specVersion": { "type": "string" },
+    "target": { "type": "string" },
+    "mode": { "type": "string" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "MUST": { "$ref": "#/$defs/levelCounts" },
+        "SHOULD": { "$ref": "#/$defs/levelCounts" }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/check" }
+    }
+  },
+  "$defs": {
+    "levelCounts": {
+      "type": "object",
+      "properties": {
+        "pass": { "type": "integer" },
+        "fail": { "type": "integer" },
+        "skip": { "type": "integer" },
+        "n/a": { "type": "integer" }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "specSection", "level", "status", "run"],
+      "properties": {
+        "id": { "type": "string" },
+        "specSection": { "type": "string" },
+        "level": { "enum": ["MUST", "SHOULD", "MAY"] },
+        "status": { "enum": ["pass", "fail", "skip", "n/a"] },
+        "run": { "enum": ["live", "sandbox", "static"] },
+        "reasonCode": { "type": "string" },
+        "evidence": {
+          "type": "object",
+          "properties": {
+            "summary": { "type": "string" },
+            "request": { "type": "string" },
+            "response": { "type": "string" },
+            "detail": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

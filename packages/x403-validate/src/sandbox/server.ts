@@ -1,0 +1,278 @@
+/**
+ * Copyright (c) 2026 nicsins, kwizzlesurp, and Grokzilla. All rights reserved.
+ * UNLICENSED — see LICENSE in this package.
+ */
+import { createServer, type Server } from "node:http";
+import { createHmac, randomBytes } from "node:crypto";
+import { USDC_BASE, NETWORK, HEADERS } from "../constants.js";
+import { WIRE_PROTOCOL } from "../version.js";
+import type { GrantWatch } from "../grant/hp2.js";
+import { createClock, type Clock } from "./clock.js";
+import { createMemoryGrantStore } from "./store.js";
+import {
+  createMockPaymentVerifier,
+  mockPaymentForWatch,
+  type PaymentVerifier,
+} from "./payment-verifier.js";
+import { checkGrantSandbox, type MutantDefects } from "./grant-gate.js";
+
+export type SandboxWatch = GrantWatch & {
+  id: string;
+  name: string;
+  advantageMs: number;
+  windowMs: number;
+};
+
+export type SandboxOptions = {
+  port?: number;
+  payTo?: string;
+  clock?: Clock;
+  payments?: Map<string, import("./payment-verifier.js").MockPayment>;
+  paymentVerifier?: PaymentVerifier;
+  defects?: MutantDefects;
+  mutantId?: string;
+  /** Fast session watch for expiry tests (ms). */
+  testWindowMs?: number;
+};
+
+const DEFAULT_WATCHES: SandboxWatch[] = [
+  {
+    id: "w_test_fast",
+    name: "Fast test watch",
+    advantageMs: 100,
+    windowMs: 3_000,
+    priceUsdc: 0.02,
+    billing: "per-ping",
+  },
+  {
+    id: "w_test_session",
+    name: "Session cap watch",
+    advantageMs: 50,
+    windowMs: 1_000,
+    priceUsdc: 0.02,
+    billing: "session",
+  },
+];
+
+export type SandboxHandle = {
+  origin: string;
+  port: number;
+  clock: Clock;
+  server: Server;
+  watches: SandboxWatch[];
+  payTo: string;
+  registerPayment: (tx: string, payer: string, priceUsdc: number) => void;
+  close: () => Promise<void>;
+};
+
+function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/vnd.x403.harbinger+json",
+      [HEADERS.version]: WIRE_PROTOCOL,
+      "access-control-allow-origin": "*",
+      ...extraHeaders,
+    },
+  });
+}
+
+export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHandle> {
+  const clock = opts.clock ?? createClock(1_700_000_000_000);
+  const payTo = (opts.defects?.wrongPayToInDiscovery ?? opts.payTo ?? "0x000000000000000000000000000000000000dEaD").toLowerCase();
+  const payments = opts.payments ?? new Map();
+  const payer = opts.paymentVerifier ?? createMockPaymentVerifier(payments);
+  const store = createMemoryGrantStore(clock);
+  const defects = opts.defects ?? {};
+  const watches = DEFAULT_WATCHES.map((w) =>
+    opts.testWindowMs ? { ...w, windowMs: opts.testWindowMs } : w,
+  );
+  const monitors = new Map<
+    string,
+    { watchId: string; txHash: string; deadlineAt: number; fired: boolean; noMove: boolean }
+  >();
+  const hooks = new Map<string, { secret: string; callback: string; watchId: string }>();
+
+  const grantAdvert = {
+    scheme: "hp2",
+    form: "hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>",
+    payTo,
+    usdc: USDC_BASE,
+  };
+
+  function watchById(id: string | null): SandboxWatch | null {
+    return watches.find((w) => w.id === id) ?? null;
+  }
+
+  const handler = async (req: Request): Promise<Response> => {
+    const url = new URL(req.url);
+    const path = url.pathname;
+
+    if (req.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*" } });
+    }
+
+    if (path === "/.well-known/harbinger" && req.method === "GET") {
+      return json({
+        protocol: WIRE_PROTOCOL,
+        designation: "x403-HARBINGER",
+        document: "X403-HP-2",
+        documentRevision: "1.1",
+        payTo,
+        asset: "USDC",
+        network: NETWORK,
+        grant: grantAdvert,
+        notify: { sse: "/v1/stream", webhook: "/v1/hooks" },
+      });
+    }
+
+    if (path === "/v1/watches" && req.method === "GET") {
+      return json({ watches });
+    }
+
+    if (path === "/v1/stream" && req.method === "GET") {
+      const watchId = req.headers.get(HEADERS.watch);
+      const watch = watchById(watchId);
+      const grantRaw = req.headers.get(HEADERS.grant);
+      const monitorId = req.headers.get(HEADERS.monitor);
+      const route = "/v1/stream";
+
+      if (!grantRaw) {
+        if (defects.allowUnpaidAccess) {
+          return json({ status: "pending", monitorId: "mutant_unpaid", pollAfter: 1 }, 202);
+        }
+        const w = watch ?? watches[0]!;
+        return json(
+          {
+            forbidden: "grant-required",
+            watch: w.id,
+            price: `${w.priceUsdc} USDC`,
+            payTo,
+            asset: "USDC",
+            grant: grantAdvert,
+          },
+          403,
+          {
+            [HEADERS.forbidden]: "grant-required",
+            [HEADERS.price]: `${w.priceUsdc} USDC`,
+            [HEADERS.advantage]: String(w.advantageMs),
+          },
+        );
+      }
+
+      const g = await checkGrantSandbox(
+        grantRaw,
+        watchId,
+        watch,
+        route,
+        clock.now(),
+        store,
+        payer,
+        payTo,
+        false,
+        defects,
+      );
+      if (!g.ok) {
+        return json({ forbidden: g.reason, payTo, asset: "USDC" }, g.status, { [HEADERS.forbidden]: g.reason });
+      }
+
+      let mon = monitorId ? monitors.get(monitorId) : undefined;
+      if (!mon) {
+        const id = `mon_${randomBytes(4).toString("hex")}`;
+        mon = {
+          watchId: watch!.id,
+          txHash: g.txHash,
+          deadlineAt: clock.now() + watch!.windowMs,
+          fired: false,
+          noMove: false,
+        };
+        monitors.set(id, mon);
+        return json({ status: "pending", monitorId: id, pollAfter: 1 }, 202, { [HEADERS.monitor]: id });
+      }
+
+      if (clock.now() >= mon.deadlineAt && !defects.neverNoMove) {
+        mon.noMove = true;
+        return json({ status: "no-move", firedAt: null, consumed: false }, 200);
+      }
+
+      if (Math.random() < 0.15 || req.headers.get("x-sandbox-fire") === "1") {
+        mon.fired = true;
+        await checkGrantSandbox(grantRaw, watchId, watch, route, clock.now(), store, payer, payTo, true, defects);
+        const body = { status: "fired", consumed: true, receipt: `rcpt.${watch!.id}.test` };
+        return json(body, 200, { [HEADERS.receipt]: body.receipt, [HEADERS.correlation]: "n/a" });
+      }
+
+      return json({ status: "pending", monitorId, pollAfter: 1 }, 202, { [HEADERS.monitor]: monitorId! });
+    }
+
+    if (path === "/v1/hooks" && req.method === "POST") {
+      const watchId = req.headers.get(HEADERS.watch);
+      const watch = watchById(watchId);
+      const grantRaw = req.headers.get(HEADERS.grant);
+      const route = "/v1/hooks";
+      const g = await checkGrantSandbox(
+        grantRaw,
+        watchId,
+        watch,
+        route,
+        clock.now(),
+        store,
+        payer,
+        payTo,
+        false,
+        defects,
+      );
+      if (!g.ok) {
+        return json({ forbidden: g.reason }, g.status, { [HEADERS.forbidden]: g.reason });
+      }
+      const body = await req.json().catch(() => ({})) as { callbackUrl?: string };
+      const secret = randomBytes(32).toString("hex");
+      const hookId = `hook_${randomBytes(4).toString("hex")}`;
+      hooks.set(hookId, { secret, callback: body.callbackUrl ?? "", watchId: watch!.id });
+      return json({ hookId, hookSecret: secret, route: "/v1/hooks" }, 200);
+    }
+
+    if (path === "/v1/hooks/test-deliver" && req.method === "POST") {
+      const hookId = url.searchParams.get("hookId") ?? "";
+      const hook = hooks.get(hookId);
+      if (!hook) return json({ error: "no hook" }, 404);
+      const payload = JSON.stringify({ status: "fired", test: true });
+      const mac = createHmac("sha256", hook.secret).update(payload).digest("hex");
+      const sig = defects.badWebhookHmac ? `sha256=${"00".repeat(32)}` : `sha256=${mac}`;
+      return json({ payload, signature: sig, deliveryId: hookId }, 200, { [HEADERS.signature]: sig });
+    }
+
+    return json({ error: "not-found" }, 404);
+  };
+
+  const server = createServer(async (nodeReq, nodeRes) => {
+    const chunks: Buffer[] = [];
+    for await (const c of nodeReq) chunks.push(c as Buffer);
+    const body = Buffer.concat(chunks);
+    const req = new Request(`http://127.0.0.1${nodeReq.url}`, {
+      method: nodeReq.method,
+      headers: nodeReq.headers as HeadersInit,
+      body: nodeReq.method === "GET" || nodeReq.method === "HEAD" ? undefined : body,
+    });
+    const res = await handler(req);
+    nodeRes.writeHead(res.status, Object.fromEntries(res.headers.entries()));
+    nodeRes.end(Buffer.from(await res.arrayBuffer()));
+  });
+
+  await new Promise<void>((resolve) => server.listen(opts.port ?? 0, "127.0.0.1", resolve));
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : opts.port ?? 0;
+
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    port,
+    clock,
+    server,
+    watches,
+    payTo,
+    registerPayment(tx, payerAddr, priceUsdc) {
+      payments.set(tx.toLowerCase(), mockPaymentForWatch(tx, payerAddr, payTo, priceUsdc));
+    },
+    close: () => new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))),
+  };
+}
