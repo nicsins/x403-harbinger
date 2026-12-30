@@ -1,0 +1,22 @@
+# Temporary: verifies lockfile + audit for PR #27. Remove when PR merges.
+name: NPM audit branch verify
+
+on:
+  push:
+    branches:
+      - dropship-research-superagency-next-security-15-5-9-736d
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - name: Resolved next packages
+        run: npm ls next @next/env @next/swc-linux-x64-gnu
+      - name: npm audit (production only)
+        run: npm audit --omit=dev
