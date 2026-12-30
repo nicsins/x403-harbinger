@@ -27,6 +27,7 @@ async function streamChallenge(origin) {
 }
 
 function stripGrantCompat(grant) {
+  if (!grant || typeof grant !== "object") return grant;
   const g = structuredClone(grant);
   delete g.schemes;
   delete g.preferred;
@@ -47,7 +48,11 @@ const [prevD, prodD] = await Promise.all([discovery(previewOrigin), discovery(pr
 const [prevC, prodC] = await Promise.all([streamChallenge(previewOrigin), streamChallenge(prodOrigin)]);
 
 assert.deepEqual(stripDiscCompat(prevD), stripDiscCompat(prodD), "discovery differs beyond citation/grant transition fields");
-assert.deepEqual(stripGrantCompat(prevC.grant), stripGrantCompat(prodC.grant), "stream 403 grant block differs beyond transition fields");
+assert.deepEqual(
+  stripGrantCompat(prevC.body.grant),
+  stripGrantCompat(prodC.body.grant),
+  "stream 403 grant block differs beyond transition fields",
+);
 
 const citationDiff = prevD.citation !== prodD.citation;
 const deliveryHeaderDiff = prevC.deliveryHeader !== prodC.deliveryHeader;
