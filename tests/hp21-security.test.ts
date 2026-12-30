@@ -112,32 +112,30 @@ describe("crawl grant shared across instances (Upstash)", () => {
     };
   }
 
-  test("second instance skips chain RPC after first marks crawl tx", async () => {
+  test("crawl gate fails closed on shared Upstash store: no RPC, no crawltx marker (HIGH-2 hotfix)", async () => {
     redis.clear();
     const unmock = mockUpstashFetch();
     try {
       const storeA = new UpstashGrantStore("https://kv.example", "tok");
       const storeB = new UpstashGrantStore("https://kv.example", "tok");
       const raw = `hp1.${CTX}`;
-      const first = await isValidGrant(raw, { store: storeA });
-      assert.equal(first, true);
-      const rpcAfterFirst = rpc.calls.length;
-      const second = await isValidGrant(raw, { store: storeB });
-      assert.equal(second, true);
-      assert.equal(rpc.calls.length, rpcAfterFirst);
-      assert.equal(redis.get(`${CRAWL_TX_KEY_PREFIX}${CTX.toLowerCase()}`), "1");
+      const rpcBefore = rpc.calls.length;
+      assert.equal(await isValidGrant(raw, { store: storeA }), false);
+      assert.equal(await isValidGrant(raw, { store: storeB }), false);
+      assert.equal(rpc.calls.length, rpcBefore);
+      assert.equal(redis.get(`${CRAWL_TX_KEY_PREFIX}${CTX.toLowerCase()}`), undefined);
     } finally {
       unmock();
     }
   });
 
-  test("isolated memory stores without shared backend each verify (simulates pre-shared-store)", async () => {
+  test("crawl gate fails closed on isolated memory stores without chain RPC (HIGH-2 hotfix)", async () => {
     const a = new MemoryGrantStore();
     const b = new MemoryGrantStore();
     const raw = `hp1.${CTX}`;
-    assert.ok(await isValidGrant(raw, { store: a }));
     const n = rpc.calls.length;
-    assert.ok(await isValidGrant(raw, { store: b }));
-    assert.equal(rpc.calls.length, n + 1);
+    assert.equal(await isValidGrant(raw, { store: a }), false);
+    assert.equal(await isValidGrant(raw, { store: b }), false);
+    assert.equal(rpc.calls.length, n);
   });
 });

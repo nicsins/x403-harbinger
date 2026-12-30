@@ -51,6 +51,21 @@ test("crawl gate rejects legacy hp2 / hp1 / demo / empty", async () => {
   assert.equal(await isValidGrant("hp1.demo", { store, route: CRAWL_ROUTE }), false);
 });
 
+test("crawl gate never touches the store on invalid grants (fail closed on errors)", async () => {
+  const throwing = new Proxy(
+    {},
+    { get: () => () => { throw new Error("store down"); } },
+  ) as unknown as MemoryGrantStore;
+  assert.equal(
+    await isValidGrant(`hp2.1.${TX}.${Math.floor(NOW / 1000)}.${ZERO_SIG}`, {
+      store: throwing,
+      route: CRAWL_ROUTE,
+      watchId: WATCH,
+    }),
+    false,
+  );
+});
+
 test("crawl gate fail closed on store errors (hasCrawlTx / markCrawlTx)", async () => {
   const broken: GrantStore = {
     kind: "memory",
