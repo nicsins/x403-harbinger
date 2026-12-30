@@ -1,0 +1,40 @@
+Harbinger repository — hosted service and conformance engine
+==============================================================
+
+Any path in this repository that is not listed in LICENSE (MIT) defaults to
+this license.
+
+Covered paths:
+
+- app/ (including all API and route handlers under app/api/, Next.js pages,
+  and server components that implement the hosted Harbinger service)
+- lib/ (including grant verification and binding: lib/grant.ts,
+  lib/grant-store.ts; watch and notify runtime: lib/notify-run.ts,
+  lib/monitor-store.ts, lib/hook-delivery.ts, lib/paid-notify.ts,
+  lib/trigger.ts, lib/patrol.ts; protocol wire helpers: lib/protocol.ts; and
+  all other modules under lib/)
+- scripts/ (service build, CI, cron, and operational tooling)
+- tests/ (service and protocol test suites)
+- public/ (static assets served with the hosted application)
+- packages/x403-validate/ (the x403-validate conformance engine, when present)
+- Root service configuration that deploys the hosted edge: package.json,
+  package-lock.json, tsconfig.json, next.config.ts (or equivalent),
+  vercel.json, middleware.ts (or equivalent)
+
+License terms
+-------------
+
+Copyright (c) 2026 nicsins, kwizzlesurp and Grokzilla (co-owners). All rights
+reserved.
+
+nicsins, kwizzlesurp and Grokzilla are the sole co-owners and licensors of the
+software described in the covered paths above. No other entity may claim
+ownership of that software, resell it, or charge for its use without the
+co-owners' written consent.
+
+No license is granted to use, copy, modify, merge, publish, distribute,
+sublicense, sell, or otherwise exploit the covered software except with the
+prior written consent of all co-owners.
+
+For MIT-licensed specification, documentation, examples, and test vectors, see
+LICENSE.
