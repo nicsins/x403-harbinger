@@ -104,7 +104,7 @@ describe("HIGH-1 ECDSA signature malleability", () => {
     }
     assert.equal(await store.claimNonce(contentKey, 60_000, now), true, "content nonce unclaimed after bad wire forms");
     const first = await checkGrant(raw, W10.id, W10, { consume: false, now, route: ROUTE, store });
-    assert.ok(first.ok);
+    assert.ok(first.ok, !first.ok ? `${first.status} ${first.reason}` : "");
     assert.equal(await store.claimNonce(contentKey, 60_000, now), false);
     const secondCanonical = await checkGrant(raw, W10.id, W10, { consume: false, now: now + 1000, route: ROUTE, store });
     assert.equal(secondCanonical.ok, false);

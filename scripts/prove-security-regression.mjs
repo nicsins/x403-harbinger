@@ -20,11 +20,36 @@ const testRels = [
 const testBodies = Object.fromEntries(
   testRels.map((rel) => [rel, { abs: join(root, rel), body: readFileSync(join(root, rel), "utf8") }]),
 );
+/** Lib files HEAD tests import that may be absent on BASE (regression inject). */
+const supportLibRels = ["lib/env.ts"];
+
+function readFromGit(ref, rel) {
+  const r = spawnSync("git", ["show", `${ref}:${rel}`], { cwd: root, encoding: "utf8" });
+  if (r.status !== 0) return null;
+  return r.stdout;
+}
+
+function materializeSupportLibs(ref) {
+  for (const rel of supportLibRels) {
+    const body = readFromGit(ref, rel);
+    if (body) writeFileSync(join(root, rel), body);
+  }
+}
+
+function removeSupportLibs() {
+  for (const rel of supportLibRels) {
+    try {
+      if (readFromGit(BASE, rel) === null) unlinkSync(join(root, rel));
+    } catch {
+      /* already absent */
+    }
+  }
+}
 
 function runTest(label) {
   const r = spawnSync(
     process.execPath,
-    ["--import", "tsx", "--test", ...testRels],
+    ["--import", "tsx", "--test", "--test-concurrency=1", ...testRels],
     {
       cwd: root,
       encoding: "utf8",
@@ -75,6 +100,7 @@ try {
   for (const rel of testRels) {
     writeFileSync(testBodies[rel].abs, testBodies[rel].body);
   }
+  materializeSupportLibs(head);
   const basePass = runTest(`BASE ${BASE} (expect FAIL)`);
   for (const rel of testRels) {
     try {
@@ -83,6 +109,7 @@ try {
       /* not present on BASE */
     }
   }
+  removeSupportLibs();
   git(["checkout", "-f", head]);
   const fixPass = runTest(`FIX ${head} (expect PASS)`);
 

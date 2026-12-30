@@ -1,17 +1,13 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { hp21Message, isValidGrant } from "../lib/grant";
 import { setClockForTests } from "../lib/clock";
 import { MemoryGrantStore, type GrantStore } from "../lib/grant-store";
-import {
-  REAL_TX,
-  testGrantAccount,
-  mockRpc,
-  receiptsForTestPayer,
-  withEnv,
-} from "./helpers";
+import { synthTx, mockRpc, transferLog, withEnv, addrTopic, PAY_TO_TOPIC, USDC } from "./helpers";
 
-const TX = REAL_TX;
+const payer = privateKeyToAccount(generatePrivateKey());
+const TX = synthTx(0x7103);
 const ZERO_SIG = "0x" + "0".repeat(130);
 const CRAWL_ROUTE = "/v1/watches";
 const WATCH = "w_btc_10_1h";
@@ -23,7 +19,13 @@ let restore: () => void;
 beforeEach(() => {
   restore = withEnv({ VERCEL_ENV: "production", HP1_SUNSET: "2099-01-01T00:00:00Z" });
   setClockForTests(() => NOW);
-  rpc = mockRpc(receiptsForTestPayer());
+  rpc = mockRpc({
+    [TX]: {
+      status: "0x1",
+      blockNumber: "0x1",
+      logs: [transferLog(220000, PAY_TO_TOPIC, USDC, addrTopic(payer.address))],
+    },
+  });
 });
 afterEach(() => {
   rpc.restore();
@@ -87,7 +89,7 @@ test("crawl gate fail closed on store errors (hasCrawlTx / markCrawlTx)", async 
 test("crawl gate accepts verified hp2.1 after signature check and content nonce", async () => {
   const store = new MemoryGrantStore();
   const ts = Math.floor(NOW / 1000);
-  const sig = await testGrantAccount.signMessage({ message: hp21Message(TX, CRAWL_ROUTE, WATCH, ts) });
+  const sig = await payer.signMessage({ message: hp21Message(TX, CRAWL_ROUTE, WATCH, ts) });
   const grant = `hp2.1.${TX}.${ts}.${sig}`;
   assert.equal(
     await isValidGrant(grant, { store, route: CRAWL_ROUTE, watchId: WATCH, minUsdc: 0.02 }),
