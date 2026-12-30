@@ -202,6 +202,14 @@ export async function checkGrantSandbox(
   const bindWatch = defects.skipWatchBinding && existing ? "w_other_mutant" : watch.id;
   const r = await store.redeem(tx, bindWatch, now, consume, proposal);
   if (r.ok) return { ok: true, txHash: tx, binding: r.binding };
+  if (
+    defects.renewIgnoresExhausted &&
+    !consume &&
+    r.reason === "exhausted" &&
+    r.binding
+  ) {
+    return { ok: true, txHash: tx, binding: r.binding };
+  }
   const reason: GrantDenyReason =
     r.reason === "watch-mismatch"
       ? "grant-bound-to-other-watch"
