@@ -59,7 +59,7 @@ The public desk (`/desk`, `GET /v1/tape`) publishes last prints for hot coins, G
 GET /v1/tape
 GET /v1/agency
 POST /v1/patrol
-X-Harbinger-Grant: hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>
+X-Harbinger-Grant: hp2.1.<BaseTxHash>.<unixSeconds>.<eip191Signature>  (legacy hp2 still accepted; see SPEC)
 ```
 
 News, elections, advertising, and sentiment are reserved lanes. Correlation scores are estimates, not investment advice.

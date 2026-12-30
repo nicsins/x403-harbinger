@@ -44,6 +44,27 @@ function git(args) {
 }
 
 const head = git(["rev-parse", "HEAD"]);
+/** After hp2.1 lands on main (#24), base already ships the security tests — proof is pass-on-head only. */
+function baseAlreadyShipsHp21Security() {
+  const r = spawnSync("git", ["cat-file", "-e", `${BASE}:tests/hp21-security.test.ts`], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  return r.status === 0;
+}
+
+const headOnly = baseAlreadyShipsHp21Security();
+if (headOnly) {
+  console.log(`\n${BASE} already contains hp21 security tests; running pass-on-head proof only.\n`);
+  const fixPass = runTest(`HEAD ${head} (expect PASS)`);
+  if (!fixPass) {
+    console.error("\nRegression proof failed: hp21 security tests did not pass on this branch.");
+    process.exit(1);
+  }
+  console.log("\nRegression proof OK: hp21 security on main; branch passes.");
+  process.exit(0);
+}
+
 const stashNeeded = git(["status", "--porcelain"]).length > 0;
 if (stashNeeded) git(["stash", "push", "-u", "-m", "prove-security-regression"]);
 
