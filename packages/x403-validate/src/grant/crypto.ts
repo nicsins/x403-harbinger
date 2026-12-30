@@ -97,9 +97,46 @@ function pad32(n: bigint): string {
   return n.toString(16).padStart(64, "0");
 }
 
+const SECP_N = BigInt("0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141");
+const SECP_N_HALF = SECP_N / 2n;
+
 function ethSignature(sig: ReturnType<typeof secp.sign>): string {
   const v = 27 + (sig.recovery ?? 0);
   return `0x${pad32(sig.r)}${pad32(sig.s)}${v.toString(16).padStart(2, "0")}`;
+}
+
+/** Canonical ECDSA wire form: low-s and v ∈ {27,28} (EIP-2 style). */
+export function canonicalGrantSignatureHex(signature: string): string {
+  const h = signature.replace(/^0x/i, "");
+  if (h.length < 130) return signature.toLowerCase();
+  const r = h.slice(0, 64);
+  let s = BigInt("0x" + h.slice(64, 128));
+  let v = parseInt(h.slice(128, 130), 16);
+  if (s > SECP_N_HALF) {
+    s = SECP_N - s;
+    v = v === 27 ? 28 : v === 28 ? 27 : v;
+  }
+  if (v !== 27 && v !== 28) {
+    v = 27 + (v % 2);
+  }
+  return `0x${r}${pad32(s)}${v.toString(16).padStart(2, "0")}`.toLowerCase();
+}
+
+/** Derive an alternate high-s malleated form that still verifies for the same digest. */
+export function malleateSignatureHighS(signature: string): string | null {
+  const canon = canonicalGrantSignatureHex(signature);
+  const h = canon.replace(/^0x/i, "");
+  const s = BigInt("0x" + h.slice(64, 128));
+  if (s <= 0n || s >= SECP_N) return null;
+  const highS = SECP_N - s;
+  const v = parseInt(h.slice(128, 130), 16);
+  const vFlip = v === 27 ? 28 : 27;
+  return `0x${h.slice(0, 64)}${pad32(highS)}${vFlip.toString(16).padStart(2, "0")}`;
+}
+
+export function signatureNonceKey(txHash: string, signature: string, canonical: boolean): string {
+  const sig = canonical ? canonicalGrantSignatureHex(signature) : signature.toLowerCase();
+  return `${txHash.toLowerCase()}:${sig}`;
 }
 
 export function signHp2Offline(

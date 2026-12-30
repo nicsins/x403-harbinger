@@ -108,6 +108,39 @@ export const serverChecks: RegisteredCheck[] = [
     },
   },
   {
+    id: "server.discovery.x403-alias-link",
+    specSection: "§8",
+    level: "MUST",
+    specVersions: ["1.1"],
+    covers: ["spec-8-alias-link"],
+    run: async (ctx) => {
+      if (skipLive(ctx)) {
+        return {
+          id: "server.discovery.x403-alias-link",
+          specSection: "§8",
+          level: "MUST",
+          status: "n/a",
+          run: "live",
+          evidence: { summary: "live-only" },
+        };
+      }
+      const r = await politeFetch(ctx, "/.well-known/x403.json");
+      const link = r.headers.get("link") ?? r.headers.get("Link") ?? "";
+      const ok =
+        r.ok &&
+        /rel="canonical"/i.test(link) &&
+        (link.includes("/.well-known/harbinger") || link.includes("harbinger"));
+      return {
+        id: "server.discovery.x403-alias-link",
+        specSection: "§8",
+        level: "MUST",
+        status: ok ? "pass" : "fail",
+        run: "live",
+        evidence: { summary: `link: ${link.slice(0, 120)}` },
+      };
+    },
+  },
+  {
     id: "server.challenge.403-grant-required",
     specSection: "§3",
     level: "MUST",

@@ -61,17 +61,21 @@ export function gradeGrantHeader(input: GrantGradeInput): CheckResult[] {
     evidence: { summary: `signed route ${routeInMsg}` },
   });
 
+  const wireTx = raw.match(/^hp2(?:\.1)?\.(0x[a-fA-F0-9]{64})\./i)?.[1];
+  const wireLower = !wireTx || wireTx === wireTx.toLowerCase();
   results.push({
     id: "client.grant.tx-lowercase",
     specSection: "§5.2",
     level: "MUST",
     status:
-      signed.txHash === signed.txHash.toLowerCase() && msg.includes(signed.txHash.toLowerCase())
+      wireLower &&
+      signed.txHash === signed.txHash.toLowerCase() &&
+      msg.includes(signed.txHash.toLowerCase())
         ? "pass"
         : "fail",
     run: "sandbox",
     reasonCode: "grant-malformed",
-    evidence: { summary: `tx ${signed.txHash.slice(0, 12)}…` },
+    evidence: { summary: `tx ${signed.txHash.slice(0, 12)}… wireLower=${wireLower}` },
   });
 
   results.push({

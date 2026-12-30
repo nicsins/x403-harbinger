@@ -17,13 +17,13 @@ export const MUTANTS: Mutant[] = [
     id: "missing-0x-normalized",
     description: "Accept hp2 tx segment without enforcing lowercase in signed message",
     defects: { allowUppercaseTxInMessage: true },
-    targets: ["client.grant.tx-lowercase", "static.vector.mixed-case-tx"],
+    targets: ["sandbox.grant.wire-tx-lowercase"],
   },
   {
     id: "wrong-signing-route",
     description: "Verify signature against wrong route",
     defects: { wrongSigningRoute: "/v1/patrol" },
-    targets: ["client.grant.signing-route", "sandbox.grant.route-match"],
+    targets: ["sandbox.grant.route-match", "client.grant.signing-route"],
   },
   {
     id: "replayed-nonce",
@@ -65,7 +65,7 @@ export const MUTANTS: Mutant[] = [
     id: "uppercase-tx-wire",
     description: "Use uppercase tx in grant wire form checks",
     defects: { allowUppercaseTxInMessage: true },
-    targets: ["client.grant.tx-lowercase"],
+    targets: ["sandbox.grant.wire-tx-lowercase"],
   },
   {
     id: "stale-ts",
@@ -89,7 +89,7 @@ export const MUTANTS: Mutant[] = [
     id: "payto-mismatch",
     description: "Discovery payTo differs from challenge",
     defects: { wrongPayToInDiscovery: "0x1111111111111111111111111111111111111111" },
-    targets: ["server.discovery.payto-consistency", "client.grant.payto-challenge"],
+    targets: ["sandbox.discovery.payto-consistency", "client.grant.payto-challenge"],
   },
   {
     id: "accept-insufficient",
@@ -149,7 +149,7 @@ export const MUTANTS: Mutant[] = [
     id: "short-ttl",
     description: "Bindings expire immediately",
     defects: { shortBindingTtlMs: 1 },
-    targets: ["sandbox.forfeit.no-rebind"],
+    targets: ["sandbox.binding.ttl-survives-hour", "sandbox.forfeit.no-rebind"],
   },
   {
     id: "never-expire",
@@ -210,5 +210,29 @@ export const MUTANTS: Mutant[] = [
     description: "Omit x403.json alias link header",
     defects: { omitDiscoveryAlias: true },
     targets: ["sandbox.discovery.alias-link"],
+  },
+  {
+    id: "malleable-sig-replay",
+    description: "Nonce dedupe ignores canonical low-s normalization",
+    defects: { skipSignatureCanonicalization: true },
+    targets: ["sandbox.grant.malleable-sig-once"],
+  },
+  {
+    id: "crawl-skips-signature",
+    description: "Crawl gate accepts invalid grants",
+    defects: { crawlSkipsSignature: true },
+    targets: ["sandbox.crawl.grant-signature-gate"],
+  },
+  {
+    id: "terminal-extend-binding",
+    description: "Extend binding expiry on terminal no-move poll",
+    defects: { extendBindingOnTerminalPoll: true },
+    targets: ["sandbox.monitor.terminal-no-extend"],
+  },
+  {
+    id: "omit-no-store-cache",
+    description: "Grant-gated responses omit Cache-Control: no-store",
+    defects: { omitNoStoreCache: true },
+    targets: ["sandbox.cache.grant-no-store"],
   },
 ];

@@ -12,7 +12,15 @@ import {
   usdcAtomic,
   type GrantWatch,
 } from "../grant/hp2.js";
+import { canonicalGrantSignatureHex, signatureNonceKey } from "../grant/crypto.js";
 import { hp21Message, parseSignedGrant } from "../grant/hp21.js";
+
+const TX_WIRE_RE = /^hp2(?:\.1)?\.(0x[a-fA-F0-9]{64})\./i;
+
+function wireTxSegment(raw: string): string | null {
+  const m = TX_WIRE_RE.exec(raw.trim());
+  return m?.[1] ?? null;
+}
 import type { GrantBinding, GrantStore } from "./store.js";
 import type { PaymentVerifier } from "./payment-verifier.js";
 
@@ -76,6 +84,11 @@ export type MutantDefects = {
   stripHp21Discovery?: boolean;
   /** Mutant: stream 403 challenge omits delivery hints. */
   omitChallengeDelivery?: boolean;
+  /** Mutant: nonce dedupe ignores canonical low-s normalization (malleable replay). */
+  skipSignatureCanonicalization?: boolean;
+  omitNoStoreCache?: boolean;
+  crawlSkipsSignature?: boolean;
+  extendBindingOnTerminalPoll?: boolean;
 };
 
 export async function checkGrantSandbox(
@@ -105,6 +118,10 @@ export async function checkGrantSandbox(
   if (!watch) return { ok: false, status: 400, reason: "unknown-watch" };
 
   const tx = txHash.toLowerCase();
+  const wireSeg = wireTxSegment(g);
+  if (wireSeg && wireSeg !== wireSeg.toLowerCase() && !defects.allowUppercaseTxInMessage) {
+    return { ok: false, status: 403, reason: "grant-required", txHash: tx };
+  }
   let existing = await store.get(tx);
 
   if (signedGrant) {
@@ -115,7 +132,9 @@ export async function checkGrantSandbox(
       return { ok: false, status: 403, reason: "grant-stale", txHash: tx };
     }
     const signRoute = defects.wrongSigningRoute ?? route;
-    const msgTx = defects.allowUppercaseTxInMessage ? signedGrant.txHash : tx;
+    const wireTx = wireTxSegment(g);
+    const msgTx =
+      defects.allowUppercaseTxInMessage && wireTx && wireTx !== tx.toLowerCase() ? wireTx : tx;
     const message =
       signedGrant.scheme === "hp2.1"
         ? hp21Message(msgTx, signRoute, watch.id, signedGrant.ts)
@@ -158,7 +177,12 @@ export async function checkGrantSandbox(
       if (!sigOk) return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
     }
     if (!defects.skipNonceClaim && !defects.acceptReplay) {
-      const fresh = await store.claimNonce(`${tx}:${signedGrant.signature}`, HP2_NONCE_TTL_MS);
+      const nonceKey = signatureNonceKey(
+        tx,
+        signedGrant.signature,
+        !defects.skipSignatureCanonicalization,
+      );
+      const fresh = await store.claimNonce(nonceKey, HP2_NONCE_TTL_MS);
       if (!fresh) return { ok: false, status: 403, reason: "grant-replayed", txHash: tx };
     }
   }

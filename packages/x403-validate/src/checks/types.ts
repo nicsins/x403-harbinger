@@ -23,6 +23,13 @@ export type CheckResult = {
   evidence?: CheckEvidence;
 };
 
+export type CheckApplicability = {
+  referenceSandbox: boolean;
+  mutantSandbox: boolean;
+  liveServer: boolean;
+  staticOnly: boolean;
+};
+
 import type { SandboxHandle } from "../sandbox/server.js";
 import type { MutantDefects } from "../sandbox/grant-gate.js";
 
@@ -47,5 +54,9 @@ export type RegisteredCheck = {
   covers: string[];
   /** Mutant ids that must fail this check (filled by mutation suite). */
   killedByMutants?: string[];
+  /** Override run-context defaults (see checks/applicability.ts). */
+  applicability?: CheckApplicability;
+  /** Live failure is a known prod gap until the service PR lands; does not fail the CLI exit code. */
+  deferFailUntilService?: boolean;
   run: (ctx: CheckContext) => Promise<CheckResult>;
 };

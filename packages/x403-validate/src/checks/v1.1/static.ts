@@ -2,8 +2,12 @@
  * Copyright (c) 2026 nicsins, kwizzlesurp, and Grokzilla. All rights reserved.
  * UNLICENSED — see LICENSE in this package.
  */
-import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { RegisteredCheck } from "../types.js";
+import { buildCounts, contentHash, finalizeReport, type ValidateReport } from "../../report/canonical.js";
+import { REPORT_SCHEMA, TOOL_VERSION } from "../../version.js";
 import { hp2Message, recoverHp2Signer, eip191PayloadUtf8, grantQuota, usdcAtomic } from "../../grant/hp2.js";
 import { hp21Message, recoverHp21Signer, eip191Hp21 } from "../../grant/hp21.js";
 import { loadHp2Vectors, loadHp21Vectors } from "../../coverage/vectors.js";
@@ -141,14 +145,26 @@ export const staticChecks: RegisteredCheck[] = [
     level: "MUST",
     specVersions: ["1.1"],
     covers: ["spec-5-6-hp2-only"],
-    run: async () => ({
-      id: "static.grant.hp2-only-normative",
-      specSection: "§5.6",
-      level: "MUST",
-      status: "pass",
-      run: "static",
-      evidence: { summary: "validate engine targets hp2/hp2.1; hp1 only tested for deprecation" },
-    }),
+    run: async () => {
+      const specPath = join(dirname(fileURLToPath(import.meta.url)), "../../../../../SPEC.md");
+      const spec = readFileSync(specPath, "utf8");
+      const hp21Required = /New integrations\s+\*\*MUST\*\* use \*\*hp2\.1\*\*/.test(spec);
+      const hp1Deprecated = /### 5\.6 hp1 \(deprecated\)/.test(spec) && /grant-hp1-deprecated/.test(spec);
+      const clientSrc = readFileSync(
+        join(dirname(fileURLToPath(import.meta.url)), "../../client/grade-grant.ts"),
+        "utf8",
+      );
+      const clientHp2Family = clientSrc.includes("hp21") && clientSrc.includes("parseHp2Grant");
+      const ok = hp21Required && hp1Deprecated && clientHp2Family;
+      return {
+        id: "static.grant.hp2-only-normative",
+        specSection: "§5.6",
+        level: "MUST",
+        status: ok ? "pass" : "fail",
+        run: "static",
+        evidence: { summary: `SPEC §5.6 hp2.1 MUST + client hp2 family ${ok}` },
+      };
+    },
   },
   {
     id: "static.report.hash-stable",
@@ -157,15 +173,44 @@ export const staticChecks: RegisteredCheck[] = [
     specVersions: ["1.1"],
     covers: [],
     run: async () => {
-      const a = createHash("sha256").update('{"a":1,"b":2}').digest("hex");
-      const b = createHash("sha256").update('{"a":1,"b":2}').digest("hex");
+      const partial: Omit<ValidateReport, "contentHash"> = {
+        $schema: REPORT_SCHEMA as "x403-validate-report/1",
+        toolVersion: TOOL_VERSION,
+        specVersion: "1.1",
+        target: "hash-stability-fixture",
+        mode: "sandbox",
+        timestamp: "2026-01-01T00:00:00.000Z",
+        checks: [
+          {
+            id: "fixture.check-b",
+            specSection: "tooling",
+            level: "MUST",
+            status: "pass",
+            run: "static",
+            evidence: { summary: "b" },
+          },
+          {
+            id: "fixture.check-a",
+            specSection: "tooling",
+            level: "MUST",
+            status: "pass",
+            run: "static",
+            evidence: { summary: "a" },
+          },
+        ],
+        counts: buildCounts([]),
+      };
+      partial.counts = buildCounts(partial.checks);
+      const once = finalizeReport(partial);
+      const again = finalizeReport({ ...partial, checks: [...partial.checks] });
+      const stable = once.contentHash === again.contentHash && once.contentHash === contentHash(partial);
       return {
         id: "static.report.hash-stable",
         specSection: "tooling",
         level: "MUST",
-        status: a === b ? "pass" : "fail",
+        status: stable ? "pass" : "fail",
         run: "static",
-        evidence: { summary: "sha256 deterministic" },
+        evidence: { summary: `report contentHash ${once.contentHash.slice(0, 12)}…` },
       };
     },
   },

@@ -86,7 +86,7 @@ export const serverErrorChecks: RegisteredCheck[] = [
         id: "server.errors.malformed-grant-required",
         specSection: "ERRORS",
         level: "MUST",
-        status: r.status === 403 && (forbidden === "grant-required" || forbidden != null) ? "pass" : "fail",
+        status: r.status === 403 && forbidden === "grant-required" ? "pass" : "fail",
         run: "live",
         evidence: { summary: `${r.status} ${forbidden}` },
       };

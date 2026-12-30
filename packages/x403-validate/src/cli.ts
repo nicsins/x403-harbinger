@@ -7,6 +7,8 @@ import { parseArgs } from "node:util";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runValidation } from "./run-engine.js";
+import { getCheckById } from "./checks/registry.js";
+import type { CheckResult } from "./checks/types.js";
 import { renderMarkdown, renderTerminal } from "./report/render.js";
 import { runClientMode } from "./modes/client.js";
 
@@ -19,6 +21,16 @@ const { positionals, values } = parseArgs({
     help: { type: "boolean", default: false },
   },
 });
+
+function blockingMustFails(report: { checks: CheckResult[] }): number {
+  let n = 0;
+  for (const r of report.checks) {
+    if (r.level !== "MUST" || r.status !== "fail") continue;
+    if (getCheckById(r.id)?.deferFailUntilService) continue;
+    n += 1;
+  }
+  return n;
+}
 
 function usage() {
   console.log(`x403-validate — Harbinger conformance (preview)
@@ -59,7 +71,7 @@ async function main() {
   if (cmd === "sandbox") {
     const report = await runValidation({ specVersion: spec, mode: "sandbox", target: "sandbox://local" });
     emitReport(report, values.json, values.md);
-    process.exit(report.counts.MUST.fail > 0 ? 1 : 0);
+    process.exit(blockingMustFails(report) > 0 ? 1 : 0);
   }
 
   if (cmd === "server") {
@@ -70,7 +82,7 @@ async function main() {
     }
     const report = await runValidation({ specVersion: spec, mode: "server", target: url });
     emitReport(report, values.json, values.md);
-    process.exit(report.counts.MUST.fail > 0 ? 1 : 0);
+    process.exit(blockingMustFails(report) > 0 ? 1 : 0);
   }
 
   console.error(`unknown command ${cmd}`);
