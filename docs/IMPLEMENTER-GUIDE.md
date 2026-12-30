@@ -162,7 +162,7 @@ curl -sS -D - -o /tmp/open.json \
 
 JSON clients expect **`202`** with `status: "pending"` and `X-Harbinger-Monitor: mon_…`.
 
-With `Accept: text/event-stream`, the edge returns **`200`** and one SSE event (`pending`, `ping`, or terminal), then closes.
+With `Accept: text/event-stream`, the edge returns **`200`** and one SSE event (`pending`, `ping`, or `no-move`), then closes.
 
 ## 7. Poll and renew
 
@@ -184,7 +184,7 @@ curl -sS \
 1. Wait until `pollAfter` (30 s) from the last response.
 2. Mint `GRANT2` with a **new** `ts` (second resolution) and sign `/v1/stream`.
 3. `GET /v1/stream` with watch, monitor, and grant headers.
-4. Stop on terminal `status`.
+4. Stop when `status` is `fired` or `no-move`.
 
 **Replay warning:** `ts` is whole seconds; ECDSA is deterministic. Two signatures in the **same** second for the same tx/route are identical — the second request gets `grant-replayed`. Space polls by at least one second, preferably use `pollAfter`.
 

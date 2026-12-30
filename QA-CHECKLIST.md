@@ -8,10 +8,13 @@ Automated assist (no spend):
 npm install
 npm run vectors:verify
 npm run test:conformance    # fails if host unreachable unless CONFORMANCE_ALLOW_OFFLINE=1
-npm run test:unit           # hp2 route fixtures; local default skips live-receipt via HARBINGER_SKIP_LIVE=1
+npm run test:unit           # fully offline; optional HARBINGER_LIVE_RECEIPTS=1 for one live RPC receipt check
+npm run typecheck
 ```
 
-**CI (GitHub Actions `CI` workflow):** `vectors-verify`, `unit` (no skips), `conformance` (strict live, unpaid).
+**CI (GitHub Actions `CI` workflow):** `vectors-verify`, `typecheck`, `unit` (124 tests, no skips), `conformance` (strict live, unpaid). Install uses committed `package-lock.json` via `npm ci`.
+
+**Unit tests gated on live Base RPC (opt-in only):** `tests/live-receipt.test.ts` describe `Base receipts (live RPC)` runs only when `HARBINGER_LIVE_RECEIPTS=1`. Default/`CI=true` runs the fixture-backed describe (3 tests) with no network.
 
 Example grants vs vectors: `tests/examples-grant.test.ts` (included in `test:unit`).
 

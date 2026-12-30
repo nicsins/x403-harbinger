@@ -1,0 +1,21 @@
+name: Generate lockfile
+
+on:
+  workflow_dispatch:
+
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --package-lock-only --no-audit --no-fund
+      - run: npm audit --json > npm-audit.json || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-lock-and-audit
+          path: |
+            package-lock.json
+            npm-audit.json

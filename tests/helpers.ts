@@ -72,6 +72,20 @@ export function synthTx(n: number): string {
   return "0x" + n.toString(16).padStart(64, "0");
 }
 
+/** Minimal JSON-RPC stubs so hp2 EOA verify stays offline (no Base RPC). */
+function hermeticRpcStub(method: string): unknown {
+  switch (method) {
+    case "eth_chainId":
+      return "0x2105";
+    case "eth_getCode":
+      return "0x";
+    case "eth_blockNumber":
+      return "0x1";
+    default:
+      throw new Error(`unexpected RPC in unit tests: ${method}`);
+  }
+}
+
 /** Mock global fetch as a Base JSON-RPC endpoint serving canned receipts. */
 export function mockRpc(
   receipts: Record<string, unknown>,
@@ -84,14 +98,10 @@ export function mockRpc(
     if (Array.isArray(parsed)) throw new Error("unexpected rpc batch");
     const req = parsed as { id?: number; method: string; params: string[] };
     if (req.method !== "eth_getTransactionReceipt") {
-      if (other) {
-        const result = other(req.method, req.params);
-        return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id ?? 1, result }), {
-          headers: { "content-type": "application/json" },
-        });
-      }
-      // hp2 EOA verify uses viem/Base RPC; only receipts are mocked in route tests.
-      return original(input, init);
+      const result = other ? other(req.method, req.params) : hermeticRpcStub(req.method);
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id ?? 1, result }), {
+        headers: { "content-type": "application/json" },
+      });
     }
     const tx = String(req.params[0]).toLowerCase();
     calls.push(tx);

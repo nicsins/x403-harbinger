@@ -45,6 +45,12 @@ Webhook registration (`callback-invalid` body) may include `"reason": "https-req
 | `monitor-pending-other-kind` | Stream vs hook monitor conflict | Finish or use same rail |
 | `callback-locked` | Pending hook with different URL | Reuse registered callback |
 
+## 401 — cron pump
+
+| `error` | Cause | Client fix |
+|---|---|---|
+| `cron-unauthorized` | Wrong or missing `Authorization: Bearer` on notify pump | Operator-only; use `CRON_SECRET` |
+
 ## 503 — infrastructure / paused rails
 
 | `error` | Challenge? | Cause | Client fix |
@@ -53,7 +59,6 @@ Webhook registration (`callback-invalid` body) may include `"reason": "https-req
 | `paid-notify-paused` | **No** | Stream/hooks/agentmail paused | Do not pay; use free discovery paths |
 | `quote-stale` / `quote-unavailable` | No | Cannot open monitor | Retry; no quota consumed |
 | `cron-secret-missing` | N/A | Pump misconfigured | Operator-only |
-| `cron-unauthorized` | N/A | Wrong/missing `Authorization: Bearer` on pump | Operator-only |
 
 ## Example: grant-required challenge
 

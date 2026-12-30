@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { hashPersonalMessage, keccak256 } from "./keccak.mjs";
-import { verify, Signature } from "./vendor/secp256k1.js";
+import { verify, Signature } from "./vendor/secp256k1.mjs";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const doc = JSON.parse(readFileSync(join(dir, "signatures.json"), "utf8"));

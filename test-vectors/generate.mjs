@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashPersonalMessage, keccak256 } from "./keccak.mjs";
-import * as secp from "./vendor/secp256k1.js";
+import * as secp from "./vendor/secp256k1.mjs";
 
 const { getPublicKey, sign, utils } = secp;
 utils.precompute();

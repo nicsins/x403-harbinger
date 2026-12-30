@@ -92,7 +92,15 @@ ts: <unixSeconds>
 
 `route` **MUST** be the pathname of the HTTP request being authorized, with any leading `/api` stripped (`/api/v1/stream` → `/v1/stream`).
 
-**Watch id is not part of the signed message.** Binding to a watch happens at redemption time via `X-Harbinger-Watch` (or `?watch=` / JSON `watchId` on hooks) and server-side state (see §5.5). Implementers **SHOULD** treat watch rebinding across watches with the same payment as a known limitation (documented in this PR and `QA-CHECKLIST.md`).
+**Watch id is not part of the signed message.** Binding happens at redemption time via server-side state (§5.5). **Watch precedence** (first value wins in each chain):
+
+| Route | Resolution order |
+|---|---|
+| `GET /v1/stream` | `X-Harbinger-Watch` header, else `?watch=` query |
+| `POST /v1/hooks` | JSON `watchId` if string, else `X-Harbinger-Watch` header (no `?watch=` on this route) |
+| `POST /v1/patrol` | `X-Harbinger-Watch` header, else default `w_btc_10_1h` |
+
+If header and query/body disagree, the first entry in the chain above is authoritative. Implementers **SHOULD** treat watch rebinding across watches with the same payment as a known limitation (`QA-CHECKLIST.md`).
 
 ### 5.3 EIP-191 canonicalization (hp2)
 
@@ -202,8 +210,8 @@ sequenceDiagram
 | `X-Harbinger-Forbidden` | Response | On 403 | Machine reason (e.g. `grant-required`) |
 | `X-Harbinger-Grant` | Request | When paid | hp2 grant string |
 | `X-Harbinger-Watch` | Request | Watch-bound | Watch id from `/v1/watches` |
-| `?watch=` | Request | Alternate | Same as `X-Harbinger-Watch` on `GET /v1/stream` and `GET /v1/hooks` |
-| `watchId` (JSON) | Request | Hooks POST | Same as watch header on `POST /v1/hooks` body |
+| `?watch=` | Request | Alternate | Same as `X-Harbinger-Watch` on `GET /v1/stream` only |
+| `watchId` (JSON) | Request | Hooks POST | On `POST /v1/hooks`, string `watchId` beats `X-Harbinger-Watch` |
 | `X-Harbinger-Monitor` | Both | Poll/resume | Monitor id from open response |
 | `X-Harbinger-Renew` | Request | Optional | `1` to open a new monitor after terminal |
 | `X-Harbinger-Receipt` | Response | On fire | Receipt token |
@@ -215,7 +223,7 @@ sequenceDiagram
 | `X-Harbinger-Crawl` | Request | Crawl mode | `1` for grant-gated crawl reads |
 | `X-Harbinger-Signature` | Response (webhook) | On POST | `sha256=<hmac-hex>` body MAC |
 
-CORS exposes these names to browser clients.
+CORS (`lib/protocol.ts` `corsHeaders()`): `access-control-allow-origin: *`; `access-control-expose-headers` lists exactly the `X-Harbinger-*` names in this table (`Object.values(H)`); `access-control-allow-headers` is that set plus `content-type`. No other Harbinger header names are exposed to browsers.
 
 ## 8. Discovery
 

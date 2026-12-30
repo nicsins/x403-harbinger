@@ -32,8 +32,10 @@ HTTP/1.1 403 Forbidden
 X-Harbinger-Version: x403-HARBINGER/1.0
 X-Harbinger-Forbidden: grant-required
 X-Harbinger-Price: 0.22 USDC
-X-Harbinger-Advantage-Window: 2400ms
+X-Harbinger-Advantage-Window: 2400
 ```
+
+The advantage header value is the catalog `advantageMs` as a plain number (milliseconds, no unit suffix on the wire).
 
 Retry with:
 
@@ -102,9 +104,9 @@ Publishers serve `/.well-known/harbinger` as `application/vnd.x403.harbinger+jso
 - Spent or expired gets **403** `grant-exhausted` / `grant-expired`. Records are kept, so a tx can never be re-bound.
 - **Real-move ping:** `GET /v1/stream` and `POST /v1/hooks` bind the grant with `consume:false`, store a live Yahoo quote baseline, and wait. A leg counts only when a later quote (1-minute `regularMarketPrice` / `regularMarketTime`, not the patrol's 60-minute bars) crosses that leg's direction and threshold. `all` / `any` are the watch-book rules. `firedAt` is that quote's timestamp. Correlation is Pearson over aligned returns in the window (null below 8 returns; null for a one-leg watch). There is no hard-coded `0.99`.
 - **no-move (Nic, 10 Oct 2026):** if the window ends without a match, the response is `status: "no-move"`, `firedAt: null`, and the grant is not consumed. There is no refund transaction.
-- A grant unit is consumed only when a ping fires, once. Hook registration does not spend. Delivery retries do not spend again.
+- A grant unit is consumed when a ping fires, on each successful `POST /v1/patrol`, or under session billing as above. Hook registration does not spend. Delivery retries do not spend again.
 - **AgentMail `send` stays paused** (503 `paid-notify-paused` before any grant check). Mail-sourced watches are not on this price trigger.
-- The hook pump is `POST /api/cron/notify-pump` (Vercel Cron schedule in `vercel.json`, default once daily 12:00 UTC). Fail-closed until `CRON_SECRET` is set (`Authorization: Bearer`). Callbacks must be public https.
+- The hook pump is `GET /api/cron/notify-pump` (Vercel Cron uses GET; `POST` is also accepted). Schedule in `vercel.json`, default once daily 12:00 UTC. Fail-closed until `CRON_SECRET` is set (`Authorization: Bearer`). Callbacks must be public https.
 - Storage: Upstash Redis REST (`KV_REST_API_URL`/`KV_REST_API_TOKEN` or `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`).
   Dev and preview fall back to in-memory. Production with no store answers tx grants with **503** (fail closed)
   unless `GRANT_STORE=memory` is set on purpose (per-instance only, so replay is possible across instances).

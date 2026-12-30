@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Unit suite: all tests/*.test.ts except conformance-live (run via test:conformance).
- * Local: HARBINGER_SKIP_LIVE=1 unless already set. CI: live-receipt runs; any skip fails the job.
+ * Hermetic by default. Optional live receipt spot-check: HARBINGER_LIVE_RECEIPTS=1 (not CI).
  */
 import { readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -13,11 +13,8 @@ const files = readdirSync("tests")
   .map((f) => `tests/${f}`);
 
 const env = { ...process.env };
-if (!isCi && env.HARBINGER_SKIP_LIVE !== "0") {
-  env.HARBINGER_SKIP_LIVE = "1";
-}
 if (isCi) {
-  delete env.HARBINGER_SKIP_LIVE;
+  delete env.HARBINGER_LIVE_RECEIPTS;
   delete env.CONFORMANCE_ALLOW_OFFLINE;
 }
 
