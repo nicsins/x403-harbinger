@@ -1,17 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { hp21Message, isValidGrant } from "../lib/grant";
 import { MemoryGrantStore, type GrantStore } from "../lib/grant-store";
-import { synthTx, transferLog, mockRpc, addrTopic, PAY_TO_TOPIC, USDC, withEnv } from "./helpers";
+import {
+  REAL_TX,
+  testGrantAccount,
+  mockRpc,
+  receiptsForTestPayer,
+  withEnv,
+} from "./helpers";
 
-const TX = synthTx(0x7103);
+const TX = REAL_TX;
 const ZERO_SIG = "0x" + "0".repeat(130);
 const CRAWL_ROUTE = "/v1/watches";
 const WATCH = "w_btc_10_1h";
 const NOW = Date.parse("2026-10-21T23:00:00Z");
-const payer = privateKeyToAccount(generatePrivateKey());
-
 test("crawl gate rejects hp2.1 with a zero signature", async () => {
   const restore = withEnv({ HP1_SUNSET: "2099-01-01T00:00:00Z" });
   try {
@@ -61,15 +64,10 @@ test("crawl gate fail closed on store errors (hasCrawlTx / markCrawlTx)", async 
 
 test("crawl gate accepts verified hp2.1 after signature check and content nonce", async () => {
   const restore = withEnv({ HP1_SUNSET: "2099-01-01T00:00:00Z" });
-  const rpc = mockRpc({
-    [TX]: {
-      status: "0x1",
-      logs: [transferLog(220000, PAY_TO_TOPIC, USDC, addrTopic(payer.address))],
-    },
-  });
+  const rpc = mockRpc(receiptsForTestPayer());
   const store = new MemoryGrantStore();
   const ts = Math.floor(NOW / 1000);
-  const sig = await payer.signMessage({ message: hp21Message(TX, CRAWL_ROUTE, WATCH, ts) });
+  const sig = await testGrantAccount.signMessage({ message: hp21Message(TX, CRAWL_ROUTE, WATCH, ts) });
   const grant = `hp2.1.${TX}.${ts}.${sig}`;
   try {
     assert.equal(

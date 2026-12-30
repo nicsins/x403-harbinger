@@ -1,6 +1,7 @@
 import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { testGrantAccount } from "./helpers";
+import { hp21Message as hp21Msg } from "../lib/grant";
 import { GET as streamGET } from "../app/api/v1/stream/route";
 import { POST as hooksPOST } from "../app/api/v1/hooks/route";
 import { POST as patrolPOST } from "../app/api/v1/patrol/route";
@@ -10,7 +11,6 @@ import {
   allowDemoGrant,
   checkGrant,
   eoaSignatureFourWireEncodings,
-  hp21Message,
   isCanonicalEoaSignature,
   isValidGrant,
   parseHp21Grant,
@@ -33,7 +33,6 @@ import {
   resetSharedStore,
 } from "./helpers";
 
-const payer = privateKeyToAccount(generatePrivateKey());
 const W10: GrantWatch = { id: "w_btc_10_1h", priceUsdc: 0.22, billing: "per-ping", windowMs: 3_600_000 };
 const ROUTE = "/v1/stream";
 const CRAWL_ROUTE = "/v1/watches";
@@ -49,7 +48,7 @@ function q(id: string, price: number, asOf: number) {
 }
 
 async function hp21Grant(tx = REAL_TX, route = ROUTE, watchId = W10.id, ts = sec(now)) {
-  const sig = await payer.signMessage({ message: hp21Message(tx, route, watchId, ts) });
+  const sig = await testGrantAccount.signMessage({ message: hp21Msg(tx, route, watchId, ts) });
   return `hp2.1.${tx}.${ts}.${sig}`;
 }
 
@@ -92,22 +91,6 @@ afterEach(() => {
 
 describe("HIGH-1 ECDSA signature malleability", () => {
   test("four wire encodings: only canonical redeems; high-s rejected; content nonce not spent on bad sig", async () => {
-    const payerReceipt = {
-      status: "0x1",
-      logs: [
-        {
-          address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          topics: [
-            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
-            "0x" + payer.address.slice(2).padStart(64, "0"),
-            "0x000000000000000000000000da1eab46918882f8656a41cf9fca80e2415369d1",
-          ],
-          data: "0x0000000000000000000000000000000000000000000000000000000000035b60",
-        },
-      ],
-    };
-    rpc.restore();
-    rpc = mockRpc({ [REAL_TX]: payerReceipt });
     const ts = sec(now);
     const raw = await hp21Grant(REAL_TX, ROUTE, W10.id, ts);
     const sig = parseHp21Grant(raw)!.signature;
@@ -134,25 +117,9 @@ describe("HIGH-1 ECDSA signature malleability", () => {
   });
 
   test("altered signature does not consume content nonce; honest client still redeems", async () => {
-    const payerReceipt = {
-      status: "0x1",
-      logs: [
-        {
-          address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-          topics: [
-            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
-            "0x" + payer.address.slice(2).padStart(64, "0"),
-            "0x000000000000000000000000da1eab46918882f8656a41cf9fca80e2415369d1",
-          ],
-          data: "0x0000000000000000000000000000000000000000000000000000000000035b60",
-        },
-      ],
-    };
-    rpc.restore();
-    rpc = mockRpc({ [REAL_TX]: payerReceipt });
     const ts = sec(now);
     const good = await hp21Grant(REAL_TX, ROUTE, W10.id, ts);
-    const garbageSig = (`0x${"cc".repeat(64)}${"01".repeat(32)}1b` as `0x${string}`);
+    const garbageSig = (`0x${"b".repeat(64)}${"0".repeat(63)}1${"1b"}` as `0x${string}`);
     assert.ok(isCanonicalEoaSignature(garbageSig));
     const garbage = `hp2.1.${REAL_TX}.${ts}.${garbageSig}`;
     const contentKey = signedGrantContentNonceKey(parseHp21Grant(good)!, REAL_TX, ROUTE, W10.id);
@@ -201,7 +168,7 @@ describe("HIGH-2 crawl grant gate", () => {
 });
 
 describe("MED-1 terminal monitor grant revival", () => {
-  test("expired grant stays expired after terminal monitor and renew attempt", async () => {
+  test("renew after terminal monitor cannot revive an expired grant TTL", async () => {
     const grantRaw = await mintHp2Grant(REAL_TX, ROUTE, sec(now));
     const opened = await streamGET(
       new Request(`${BASE}/v1/stream`, {
@@ -209,11 +176,7 @@ describe("MED-1 terminal monitor grant revival", () => {
       }),
     );
     assert.equal(opened.status, 202);
-    const pending = (await opened.json()) as { monitorId: string };
-    const binding = await sharedMemoryStore().get(REAL_TX);
-    assert.ok(binding);
-    const expiredAt = now - 5_000;
-    binding!.expiresAt = expiredAt;
+    const { monitorId } = (await opened.json()) as { monitorId: string };
     now = TEST_CLOCK_MS + HOUR + 5_000;
     q("btc", 100, now - 30_000);
     const terminal = await streamGET(
@@ -222,14 +185,29 @@ describe("MED-1 terminal monitor grant revival", () => {
           accept: "application/json",
           "X-Harbinger-Watch": W10.id,
           "X-Harbinger-Grant": await mintHp2Grant(REAL_TX, ROUTE, sec(now)),
-          "X-Harbinger-Monitor": pending.monitorId,
+          "X-Harbinger-Monitor": monitorId,
         },
       }),
     );
     assert.equal(terminal.status, 200);
     assert.equal((await terminal.json() as { status: string }).status, "no-move");
-    const afterTerminal = await sharedMemoryStore().get(REAL_TX);
-    assert.equal(afterTerminal?.expiresAt, expiredAt);
+    const binding = await sharedMemoryStore().get(REAL_TX);
+    assert.ok(binding);
+    const expiredAt = now - 5_000;
+    binding!.expiresAt = expiredAt;
+    const readTerminal = await streamGET(
+      new Request(`${BASE}/v1/stream`, {
+        headers: {
+          accept: "application/json",
+          "X-Harbinger-Watch": W10.id,
+          "X-Harbinger-Grant": grantRaw,
+          "X-Harbinger-Monitor": monitorId,
+        },
+      }),
+    );
+    assert.equal(readTerminal.status, 200);
+    const ttlAfterTerminalRead = (await sharedMemoryStore().get(REAL_TX))!.expiresAt;
+    assert.equal(ttlAfterTerminalRead, expiredAt);
     const renew = await streamGET(
       new Request(`${BASE}/v1/stream`, {
         headers: {
@@ -242,6 +220,7 @@ describe("MED-1 terminal monitor grant revival", () => {
     );
     assert.equal(renew.status, 403);
     assert.equal(renew.headers.get("X-Harbinger-Forbidden"), "grant-expired");
+    assert.equal((await sharedMemoryStore().get(REAL_TX))!.expiresAt, expiredAt);
   });
 });
 
@@ -270,17 +249,23 @@ describe("MED-2 cache and CORS headers", () => {
     assert.equal(res.headers.get("cache-control"), "no-store");
   });
 
-  test("agentmail 403 includes cache-control and CORS on POST", async () => {
-    const forbidden = await mailPOST(
-      new Request(`${BASE}/v1/rails/agentmail`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "send", watchId: W10.id }),
-      }),
-    );
-    assert.equal(forbidden.status, 403);
-    assert.equal(forbidden.headers.get("cache-control"), "no-store");
-    assert.ok(forbidden.headers.get("access-control-allow-origin"));
+  test("agentmail send 403 includes cache-control and CORS on POST", async () => {
+    const prev = PAID_NOTIFY.agentmail;
+    PAID_NOTIFY.agentmail = true;
+    try {
+      const forbidden = await mailPOST(
+        new Request(`${BASE}/v1/rails/agentmail`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "send", watchId: W10.id }),
+        }),
+      );
+      assert.equal(forbidden.status, 403);
+      assert.equal(forbidden.headers.get("cache-control"), "no-store");
+      assert.ok(forbidden.headers.get("access-control-allow-origin"));
+    } finally {
+      PAID_NOTIFY.agentmail = prev;
+    }
   });
 });
 
