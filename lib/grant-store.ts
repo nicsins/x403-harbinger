@@ -1,3 +1,5 @@
+import { isProductionEnv } from "./env";
+
 /**
  * Grant binding store: txHash -> { watchId, quota, used, expiresAt }.
  *
@@ -302,7 +304,7 @@ export function grantStoreFromEnv(env: Env = process.env): GrantStore | null {
   const url = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
   const token = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) return new UpstashGrantStore(url, token);
-  if (env.VERCEL_ENV === "production" && env.GRANT_STORE !== "memory") return null;
+  if (isProductionEnv(env) && env.GRANT_STORE !== "memory") return null;
   return sharedMemoryStore();
 }
 

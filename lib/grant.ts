@@ -6,11 +6,13 @@
  * - hp1 (deprecated): hp1.<txHash>. Bearer tx hash; replayable by anyone reading the chain.
  *   Accepted only until HP1_SUNSET (default DEFAULT_HP1_SUNSET).
  */
+import { createHash } from "node:crypto";
 import { createPublicClient, http, type Hex } from "viem";
 import { base } from "viem/chains";
 import { LEGACY_PAY_TO, TREASURY_ADDRESS, legacyMaxBlock } from "./treasury";
 import { nowMs } from "./clock";
 import { grantStoreFromEnv, type GrantBinding, type GrantStore } from "./grant-store";
+import { isProductionEnv } from "./env";
 
 export const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const TRANSFER_TOPIC0 =
@@ -51,9 +53,9 @@ export const GRANT_POLICY = {
 export const GRANT_MONITOR_GRACE_MS = 5 * 60 * 1000;
 
 /** Prod rejects demo unless ALLOW_DEMO_GRANT=1. Preview/dev keep demo for UI pages. */
-export function allowDemoGrant(): boolean {
-  if (process.env.ALLOW_DEMO_GRANT === "1") return true;
-  if (process.env.VERCEL_ENV === "production") return false;
+export function allowDemoGrant(env: Record<string, string | undefined> = process.env): boolean {
+  if (env.ALLOW_DEMO_GRANT === "1") return true;
+  if (isProductionEnv(env)) return false;
   return true;
 }
 
@@ -64,7 +66,158 @@ const HP21_GRANT_RE = new RegExp(`^hp2\\.1\\.(0x[a-fA-F0-9]{64})\\.(\\d{1,12})\\
 
 function normalizeGrantSig(sig: string): `0x${string}` {
   const s = sig.trim();
-  return (s.startsWith("0x") ? s : `0x${s}`).toLowerCase() as `0x${string}`;
+  const body = /^0x/i.test(s) ? s.slice(2) : s;
+  return (`0x${body}`).toLowerCase() as `0x${string}`;
+}
+
+const SECP256K1_N = BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
+const SECP256K1_HALF_N = SECP256K1_N / BigInt(2);
+
+export function parseEoaSignatureBytes(sig: `0x${string}`): { r: bigint; s: bigint; v: number } | null {
+  const hex = sig.replace(/^0x/i, "");
+  if (!/^[0-9a-f]{130}$/i.test(hex)) return null;
+  try {
+    const r = BigInt(`0x${hex.slice(0, 64)}`);
+    const s = BigInt(`0x${hex.slice(64, 128)}`);
+    const v = Number.parseInt(hex.slice(128, 130), 16);
+    if (!Number.isFinite(v)) return null;
+    return { r, s, v };
+  } catch {
+    return null;
+  }
+}
+
+/** EIP-2 low-s with recovery id 27 or 28 (canonical EOA wire form). */
+export function isCanonicalEoaSignature(sig: `0x${string}`): boolean {
+  const p = parseEoaSignatureBytes(sig);
+  if (!p) return false;
+  return (p.v === 27 || p.v === 28) && p.s > BigInt(0) && p.s <= SECP256K1_HALF_N;
+}
+
+export function canonicalizeEoaSignature(sig: `0x${string}`): `0x${string}` | null {
+  const p = parseEoaSignatureBytes(sig);
+  if (!p || p.s <= BigInt(0) || p.s >= SECP256K1_N) return null;
+  let s = p.s;
+  let v = p.v;
+  if (v === 0) v = 27;
+  else if (v === 1) v = 28;
+  if (v !== 27 && v !== 28) return null;
+  if (s > SECP256K1_HALF_N) {
+    s = SECP256K1_N - s;
+    v = v === 27 ? 28 : 27;
+  }
+  const body =
+    p.r.toString(16).padStart(64, "0") + s.toString(16).padStart(64, "0") + v.toString(16).padStart(2, "0");
+  return `0x${body}` as `0x${string}`;
+}
+
+/** All four ECDSA wire encodings viem may accept for one logical EOA signature (canonical first). */
+export function eoaSignatureFourWireEncodings(canonical: `0x${string}`): `0x${string}`[] {
+  const p = parseEoaSignatureBytes(canonical);
+  if (!p || !isCanonicalEoaSignature(canonical)) return [canonical];
+  const rHex = p.r.toString(16).padStart(64, "0");
+  const sHex = p.s.toString(16).padStart(64, "0");
+  const highS = (SECP256K1_N - p.s).toString(16).padStart(64, "0");
+  const vFlip = p.v === 27 ? 28 : 27;
+  return [
+    canonical,
+    `0x${rHex}${highS}${vFlip.toString(16).padStart(2, "0")}` as `0x${string}`,
+    `0x${rHex}${sHex}00` as `0x${string}`,
+    `0x${rHex}${sHex}01` as `0x${string}`,
+  ];
+}
+
+/** @deprecated use eoaSignatureFourWireEncodings */
+export function eoaSignatureMalleableVariants(canonical: `0x${string}`): `0x${string}`[] {
+  return eoaSignatureFourWireEncodings(canonical).slice(1);
+}
+
+/**
+ * Replay-protection key for a signed grant header: hash of signed *content* only
+ * (scheme, tx, route, watch for hp2.1, ts) — never signature bytes.
+ */
+export function signedGrantContentNonceKey(
+  signed: SignedGrant,
+  tx: string,
+  route: string,
+  watchId: string,
+): string {
+  const r = canonicalRoute(route);
+  const txL = tx.toLowerCase();
+  const payload =
+    signed.scheme === "hp2.1"
+      ? `hp2.1\x00${txL}\x00${r}\x00${watchId}\x00${signed.ts}`
+      : `hp2\x00${txL}\x00${r}\x00${signed.ts}`;
+  return `content:${createHash("sha256").update(payload, "utf8").digest("hex")}`;
+}
+
+async function payerIsContract(address: string): Promise<boolean> {
+  const code = (await rpcCall("eth_getCode", [address, "latest"])) as string | null;
+  return Boolean(code && code !== "0x" && code !== "0x0");
+}
+
+export type VerifySignedGrantOpts = {
+  now: number;
+  route: string;
+  /** Watch id in the hp2.1 signed message; hp2 legacy uses it only for contract-wallet nonce tuples. */
+  watchId: string;
+  /** Minimum USDC credited in the receipt for this check. */
+  minUsdc: number;
+  store: GrantStore;
+};
+
+export type VerifySignedGrantResult =
+  | { ok: true; receipt?: RpcReceipt | null }
+  | { ok: false; reason: GrantDenyReason; status: 403 | 503 };
+
+/**
+ * Signature verification + nonce claim shared by checkGrant and crawl isValidGrant.
+ */
+export async function verifySignedGrantHeader(
+  signedGrant: SignedGrant,
+  tx: string,
+  opts: VerifySignedGrantOpts,
+): Promise<VerifySignedGrantResult> {
+  const { store, now, route, watchId, minUsdc } = opts;
+  if (Math.abs(now - signedGrant.ts * 1000) > HP2_MAX_SKEW_MS) {
+    return { ok: false, status: 403, reason: "grant-stale" };
+  }
+  const receipt = await fetchReceipt(tx);
+  const payers = payersInReceipt(receipt ?? null, usdcAtomic(minUsdc));
+  if (payers.length === 0) {
+    if (!receipt || receipt.status !== "0x1") return { ok: false, status: 403, reason: "grant-required" };
+    const paid = usdcPaidInReceipt(receipt);
+    if (paid === null || paid <= BigInt(0)) return { ok: false, status: 403, reason: "grant-required" };
+    return { ok: false, status: 403, reason: "insufficient-payment" };
+  }
+  const looksEoa = parseEoaSignatureBytes(signedGrant.signature) !== null;
+  if (looksEoa && !isCanonicalEoaSignature(signedGrant.signature)) {
+    return { ok: false, status: 403, reason: "grant-bad-signature" };
+  }
+  const message =
+    signedGrant.scheme === "hp2.1"
+      ? hp21Message(tx, route, watchId, signedGrant.ts)
+      : hp2Message(tx, route, signedGrant.ts);
+  let sigOk = false;
+  for (const payer of payers) {
+    const contract = await payerIsContract(payer);
+    const sigToVerify =
+      contract ? signedGrant.signature : (canonicalizeEoaSignature(signedGrant.signature) ?? signedGrant.signature);
+    if (await verifyHp2Signature(payer, message, sigToVerify)) {
+      sigOk = true;
+      break;
+    }
+  }
+  if (!sigOk) return { ok: false, status: 403, reason: "grant-bad-signature" };
+  const nonceKey = signedGrantContentNonceKey(signedGrant, tx, route, watchId);
+  let fresh: boolean;
+  try {
+    fresh = await store.claimNonce(nonceKey, HP2_NONCE_TTL_MS, now);
+  } catch {
+    return { ok: false, status: 503, reason: "grant-store-unavailable" };
+  }
+  if (!fresh) return { ok: false, status: 403, reason: "grant-replayed" };
+  return { ok: true, receipt };
 }
 
 /** Max age (and max future skew) of an hp2 timestamp. */
@@ -295,6 +448,10 @@ export async function verifyBaseUsdcGrant(txHash: string, minUsdc: number): Prom
 export type IsValidGrantOpts = GrantOpts & {
   /** Override for tests. Default: grantStoreFromEnv(). */
   store?: GrantStore | null;
+  /** Request pathname for hp2 signature coverage (e.g. /v1/watches). */
+  route?: string;
+  /** Required for hp2.1 crawl grants (must match the signed watch). */
+  watchId?: string | null;
 };
 
 export async function isValidGrant(
@@ -309,18 +466,49 @@ export async function isValidGrant(
   const txHash = parseTxGrant(g);
   if (!txHash) return false;
   const store = opts?.store === undefined ? grantStoreFromEnv() : opts.store;
-  const env = process.env;
-  if (!store && env.VERCEL_ENV === "production" && env.GRANT_STORE !== "memory") return false;
+  if (!store && isProductionEnv() && process.env.GRANT_STORE !== "memory") return false;
 
   const now = nowMs();
   if (!signed && now >= hp1Sunset()) return false;
-  if (signed && Math.abs(now - signed.ts * 1000) > HP2_MAX_SKEW_MS) return false;
 
   const minUsdc = opts?.minUsdc ?? MIN_GRANT_USDC;
-  if (store && (await store.hasCrawlTx(txHash))) return true;
+
+  try {
+    if (store && (await store.hasCrawlTx(txHash))) return true;
+  } catch {
+    return false;
+  }
+
+  if (signed) {
+    const route = opts?.route ? canonicalRoute(opts.route) : "";
+    if (!route) return false;
+    if (signed.scheme === "hp2.1" && !opts?.watchId?.trim()) return false;
+    if (!store) return false;
+    const crawlWatch = opts?.watchId?.trim() ?? "";
+    const verified = await verifySignedGrantHeader(signed, txHash, {
+      now,
+      route,
+      watchId: crawlWatch,
+      minUsdc,
+      store,
+    });
+    if (!verified.ok) return false;
+    try {
+      await store.markCrawlTx(txHash);
+    } catch {
+      return false;
+    }
+    return true;
+  }
 
   const ok = await verifyBaseUsdcGrant(txHash, minUsdc);
-  if (ok && store) await store.markCrawlTx(txHash);
+  if (ok && store) {
+    try {
+      await store.markCrawlTx(txHash);
+    } catch {
+      return false;
+    }
+  }
   return ok;
 }
 
@@ -429,26 +617,17 @@ export async function checkGrant(
     let proposal: GrantBinding | undefined;
     let receipt: RpcReceipt | null | undefined;
     if (signedGrant && !opts.internal) {
-      receipt = await fetchReceipt(tx);
-      const payers = payersInReceipt(receipt ?? null, usdcAtomic(watch.priceUsdc));
-      if (payers.length === 0) {
-        if (!receipt || receipt.status !== "0x1") return deny(403, "grant-required", { txHash: tx });
-        const paid = usdcPaidInReceipt(receipt);
-        if (paid === null || paid <= BigInt(0)) return deny(403, "grant-required", { txHash: tx });
-        return deny(403, "insufficient-payment", { txHash: tx });
+      const verified = await verifySignedGrantHeader(signedGrant, tx, {
+        now,
+        route: opts.route!,
+        watchId: watch.id,
+        minUsdc: watch.priceUsdc,
+        store,
+      });
+      if (!verified.ok) {
+        return deny(verified.status, verified.reason, { txHash: tx });
       }
-      const message =
-        signedGrant.scheme === "hp2.1"
-          ? hp21Message(tx, opts.route!, watch.id, signedGrant.ts)
-          : hp2Message(tx, opts.route!, signedGrant.ts);
-      let sigOk = false;
-      for (const payer of payers) {
-        if (await verifyHp2Signature(payer, message, signedGrant.signature)) {
-          sigOk = true;
-          break;
-        }
-      }
-      if (!sigOk) return deny(403, "grant-bad-signature", { txHash: tx });
+      receipt = verified.receipt ?? (await fetchReceipt(tx));
       if (signedGrant.scheme === "hp2") {
         await recordHp2LegacyUse(store, tx, watch.id);
         // Legacy hp2: never allow a bound grant to be presented on a different watch.
@@ -456,9 +635,6 @@ export async function checkGrant(
           return deny(403, "grant-bound-to-other-watch", { txHash: tx, binding: existing });
         }
       }
-      // One request per signed header: a captured grant header cannot be replayed.
-      const fresh = await store.claimNonce(`${tx}:${signedGrant.signature}`, HP2_NONCE_TTL_MS, now);
-      if (!fresh) return deny(403, "grant-replayed", { txHash: tx });
     }
     if (!existing) {
       const paid = receipt !== undefined ? usdcPaidInReceipt(receipt) : await usdcPaidToPayTo(tx);

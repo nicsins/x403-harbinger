@@ -29,7 +29,13 @@ type Crumb = {
   createdAt: string;
 };
 
+export const LIVE_CRUMB_CAP = 500;
 const live: Crumb[] = [];
+
+/** Test-only introspection for in-memory crumb cap (not part of the protocol surface). */
+export function liveCrumbCountForTests(): number {
+  return live.length;
+}
 
 function snapshot(q: string) {
   const needle = q.trim().toLowerCase();
@@ -108,6 +114,7 @@ export async function POST(request: Request) {
       createdAt: new Date().toISOString(),
     };
     live.unshift(row);
+    while (live.length > LIVE_CRUMB_CAP) live.pop();
     return new Response(JSON.stringify({ protocol: PROTOCOL, ok: true, durable: false, row }, null, 2), {
       headers: { "content-type": MEDIA, [H.version]: PROTOCOL, ...corsHeaders() },
     });

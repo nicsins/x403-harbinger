@@ -3,9 +3,12 @@
  * Self-contained hp2.1 grant example (mirrors docs/IMPLEMENTER-GUIDE.md §5 TypeScript).
  * Default: production hp2.1 (watch in signed message). Legacy hp2: --legacy-hp2 or LEGACY_HP2=1.
  *
+ * Private key: set HP2_GRANT_PRIVATE_KEY (or GRANT_PRIVATE_KEY), never pass on the CLI (ps/history leak).
+ *
+ *   export HP2_GRANT_PRIVATE_KEY=0x...
  *   node examples/hp2-grant.mjs --vector stream-watch-btc10
  *   node examples/hp2-grant.mjs --legacy-hp2 --vector stream-basic
- *   node examples/hp2-grant.mjs --tx 0x... --watch w_btc_10_1h --route /v1/stream --ts 1700000000 --private-key 0x...
+ *   node examples/hp2-grant.mjs --tx 0x... --watch w_btc_10_1h --route /v1/stream --ts 1700000000
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -14,6 +17,14 @@ import { parseArgs } from "node:util";
 import { privateKeyToAccount } from "viem/accounts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+export function resolveGrantPrivateKey() {
+  const key = process.env.HP2_GRANT_PRIVATE_KEY || process.env.GRANT_PRIVATE_KEY;
+  if (!key?.trim()) {
+    throw new Error("Set HP2_GRANT_PRIVATE_KEY (or GRANT_PRIVATE_KEY) in the environment.");
+  }
+  return key.trim();
+}
 
 export function buildHp21MessageUtf8(txHash, route, watchId, ts) {
   return `X403-HP-2.1 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nwatch: ${watchId}\nts: ${ts}`;
@@ -61,7 +72,6 @@ const { values: args } = parseArgs({
     route: { type: "string", default: "/v1/stream" },
     watch: { type: "string", default: "w_btc_10_1h" },
     ts: { type: "string" },
-    "private-key": { type: "string" },
     "legacy-hp2": { type: "boolean", default: false },
   },
 });
@@ -72,7 +82,7 @@ async function main() {
   let route = args.route;
   let watchId = args.watch;
   let ts = args.ts ? Number(args.ts) : undefined;
-  let key = args["private-key"];
+  let key;
 
   if (args.vector) {
     const v = findVector(args.vector, legacy);
@@ -80,16 +90,20 @@ async function main() {
     route = v.route;
     ts = v.ts;
     if (v.watchId) watchId = v.watchId;
-    if (!key) {
-      key = JSON.parse(readFileSync(join(root, "test-vectors/keys.json"), "utf8")).privateKey;
+    key = JSON.parse(readFileSync(join(root, "test-vectors/keys.json"), "utf8")).privateKey;
+  } else {
+    try {
+      key = resolveGrantPrivateKey();
+    } catch (e) {
+      console.error(e instanceof Error ? e.message : e);
+      console.error("Usage: hp2-grant.mjs [--vector stream-watch-btc10]  OR  HP2_GRANT_PRIVATE_KEY=0x... hp2-grant.mjs --tx ... --ts ...");
+      console.error("       hp2-grant.mjs --legacy-hp2 --vector stream-basic   # legacy hp2 only");
+      process.exit(2);
     }
   }
 
   if (!tx || ts === undefined || !key) {
-    console.error(
-      "Usage: hp2-grant.mjs [--vector stream-watch-btc10]  OR  --tx --ts --private-key [--watch] [--route]",
-    );
-    console.error("       hp2-grant.mjs --legacy-hp2 --vector stream-basic   # legacy hp2 only");
+    console.error("Usage: hp2-grant.mjs [--vector stream-watch-btc10]  OR  HP2_GRANT_PRIVATE_KEY=0x... --tx --ts [--watch] [--route]");
     process.exit(2);
   }
 
