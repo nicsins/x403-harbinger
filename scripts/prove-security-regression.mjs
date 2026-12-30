@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE =
-  process.env.HARBINGER_SECURITY_BASE_REF ?? "origin/main";
+  process.env.HARBINGER_SECURITY_BASE_REF ?? "65b0c3b8654adbbbd3053e51f81968a9beed2122^";
 const testRels = ["tests/hp21-security.test.ts", "tests/hp21-stream-race.test.ts"];
 const testBodies = Object.fromEntries(
   testRels.map((rel) => [rel, { abs: join(root, rel), body: readFileSync(join(root, rel), "utf8") }]),
