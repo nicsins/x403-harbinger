@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Prove hp21 security + stream-race tests fail on the #23 base and pass on the fix branch.
+ * Prove hp21 security + stream-race tests fail on main (pre-hp2.1) and pass on the fix branch.
  * Run from repo root: npm run test:security-regression
  */
 import { spawnSync } from "node:child_process";
@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE =
-  process.env.HARBINGER_SECURITY_BASE_REF ?? "origin/dropship-research-superagency-x403-docs-v1-1-3cd9";
+  process.env.HARBINGER_SECURITY_BASE_REF ?? "origin/main";
 const testRels = ["tests/hp21-security.test.ts", "tests/hp21-stream-race.test.ts"];
 const testBodies = Object.fromEntries(
   testRels.map((rel) => [rel, { abs: join(root, rel), body: readFileSync(join(root, rel), "utf8") }]),
