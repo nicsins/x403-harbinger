@@ -112,7 +112,7 @@ describe("crawl grant shared across instances (Upstash)", () => {
     };
   }
 
-  test("second instance skips chain RPC after first marks crawl tx", async () => {
+  test.skip("second instance skips chain RPC after first marks crawl tx (crawl gate disabled by HIGH-2 hotfix)", async () => {
     redis.clear();
     const unmock = mockUpstashFetch();
     try {
@@ -131,7 +131,7 @@ describe("crawl grant shared across instances (Upstash)", () => {
     }
   });
 
-  test("isolated memory stores without shared backend each verify (simulates pre-shared-store)", async () => {
+  test.skip("isolated memory stores without shared backend each verify (crawl gate disabled by HIGH-2 hotfix)", async () => {
     const a = new MemoryGrantStore();
     const b = new MemoryGrantStore();
     const raw = `hp1.${CTX}`;
