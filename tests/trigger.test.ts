@@ -294,13 +294,15 @@ describe("paid stream and hooks", () => {
 
   test("concurrent polls consume one unit and return one ping", async () => {
     q("btc", 100, T0 - 30_000);
-    assert.equal((await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") })).status, 202);
+    const opened = await stream({ ...(await gStream(REAL_TX)), ...W("w_btc_10_1h") });
+    assert.equal(opened.status, 202);
+    const { monitorId } = (await opened.json()) as { monitorId: string };
     now = T0 + 60_000;
     q("btc", 130, T0 + 50_000);
     const sec = Math.floor(now / 1000);
     const [a, b] = await Promise.all([
-      stream({ ...(await gStream(REAL_TX, sec)), ...W("w_btc_10_1h") }),
-      stream({ ...(await gStream(REAL_TX, sec + 1)), ...W("w_btc_10_1h") }),
+      stream({ ...(await gStream(REAL_TX, sec)), ...W("w_btc_10_1h"), "X-Harbinger-Monitor": monitorId }),
+      stream({ ...(await gStream(REAL_TX, sec + 1)), ...W("w_btc_10_1h"), "X-Harbinger-Monitor": monitorId }),
     ]);
     assert.equal(a.status, 200);
     assert.equal(b.status, 200);
