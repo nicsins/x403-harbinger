@@ -7,12 +7,12 @@ import {
   grantExpiresAt,
   grantQuota,
   hp2Message,
-  parseHp2Grant,
   parseTxGrant,
   recoverHp2Signer,
   usdcAtomic,
   type GrantWatch,
 } from "../grant/hp2.js";
+import { hp21Message, parseSignedGrant } from "../grant/hp21.js";
 import type { GrantBinding, GrantStore } from "./store.js";
 import type { PaymentVerifier } from "./payment-verifier.js";
 
@@ -70,6 +70,12 @@ export type MutantDefects = {
   ignoreLegacyPayTos?: boolean;
   requireWatchHeader?: boolean;
   acceptBadSignatures?: boolean;
+  /** Mutant: verify hp2.1 grants with hp2 message (ignores watch binding). */
+  verifyHp21AsHp2Message?: boolean;
+  /** Mutant: discovery/challenge omit hp2.1 preferred advert. */
+  stripHp21Discovery?: boolean;
+  /** Mutant: stream 403 challenge omits delivery hints. */
+  omitChallengeDelivery?: boolean;
 };
 
 export async function checkGrantSandbox(
@@ -91,7 +97,7 @@ export async function checkGrantSandbox(
     return { ok: false, status: 403, reason: "grant-hp1-deprecated" };
   }
 
-  const hp2 = parseHp2Grant(g);
+  const signedGrant = parseSignedGrant(g);
   const txHash = parseTxGrant(g);
   if (!txHash) return { ok: false, status: 403, reason: "grant-required" };
 
@@ -99,17 +105,21 @@ export async function checkGrantSandbox(
   if (!watch) return { ok: false, status: 400, reason: "unknown-watch" };
 
   const tx = txHash.toLowerCase();
+  let existing = await store.get(tx);
 
-  if (hp2) {
+  if (signedGrant) {
     if (!route && !defects.allowEmptyRoute) {
       return { ok: false, status: 403, reason: "grant-route-required", txHash: tx };
     }
-    if (!defects.allowStaleTs && Math.abs(now - hp2.ts * 1000) > HP2_MAX_SKEW_MS) {
+    if (!defects.allowStaleTs && Math.abs(now - signedGrant.ts * 1000) > HP2_MAX_SKEW_MS) {
       return { ok: false, status: 403, reason: "grant-stale", txHash: tx };
     }
     const signRoute = defects.wrongSigningRoute ?? route;
-    const msgTx = defects.allowUppercaseTxInMessage ? hp2.txHash : tx;
-    const message = hp2Message(msgTx, signRoute, hp2.ts);
+    const msgTx = defects.allowUppercaseTxInMessage ? signedGrant.txHash : tx;
+    const message =
+      signedGrant.scheme === "hp2.1" && !defects.verifyHp21AsHp2Message
+        ? hp21Message(msgTx, signRoute, watch.id, signedGrant.ts)
+        : hp2Message(msgTx, signRoute, signedGrant.ts);
     const minAtomic = usdcAtomic(watch.priceUsdc);
     let payers = await payer.payers(tx, payTo, minAtomic);
     if (!payers.length) {
@@ -133,26 +143,25 @@ export async function checkGrantSandbox(
     if (defects.rejectAllSignatures) {
       return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
     }
-    if (defects.acceptBadSignatures) {
-      // intentionally skip signature verification
-    } else {
-    let signed = false;
-    for (const p of payers) {
-      const recovered = await recoverHp2Signer(message, hp2.signature);
-      if (recovered === p.toLowerCase()) {
-        signed = true;
-        break;
+    if (!defects.acceptBadSignatures) {
+      let sigOk = false;
+      for (const p of payers) {
+        const recovered = await recoverHp2Signer(message, signedGrant.signature);
+        if (recovered === p.toLowerCase()) {
+          sigOk = true;
+          break;
+        }
       }
+      if (!sigOk) return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
     }
-    if (!signed) return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
+    if (signedGrant.scheme === "hp2" && existing && existing.watchId !== watch.id) {
+      return { ok: false, status: 403, reason: "grant-bound-to-other-watch", txHash: tx };
     }
     if (!defects.skipNonceClaim && !defects.acceptReplay) {
-      const fresh = await store.claimNonce(`${tx}:${hp2.signature}`, HP2_NONCE_TTL_MS);
+      const fresh = await store.claimNonce(`${tx}:${signedGrant.signature}`, HP2_NONCE_TTL_MS);
       if (!fresh) return { ok: false, status: 403, reason: "grant-replayed", txHash: tx };
     }
   }
-
-  let existing = await store.get(tx);
   let proposal: GrantBinding | undefined;
   if (!existing) {
     const min = usdcAtomic(watch.priceUsdc);

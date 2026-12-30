@@ -35,7 +35,25 @@ export const MUTANTS: Mutant[] = [
     id: "switched-watch",
     description: "Re-bind tx to different watch after first redemption",
     defects: { allowWatchRebind: true },
-    targets: ["sandbox.grant.watch-binding"],
+    targets: ["sandbox.grant.watch-binding", "sandbox.grant.hp21-tx-dedupe"],
+  },
+  {
+    id: "hp21-ignore-watch-binding",
+    description: "Verify hp2.1 grants with hp2 message (cross-watch accepted)",
+    defects: { verifyHp21AsHp2Message: true },
+    targets: ["sandbox.grant.hp21-watch-binding"],
+  },
+  {
+    id: "no-hp21-discovery",
+    description: "Omit hp2.1 preferred block from discovery grant advert",
+    defects: { stripHp21Discovery: true },
+    targets: ["sandbox.discovery.hp21-preferred", "sandbox.flow.challenge"],
+  },
+  {
+    id: "no-challenge-delivery",
+    description: "Omit delivery[] from stream 403 challenge",
+    defects: { omitChallengeDelivery: true },
+    targets: ["sandbox.flow.challenge"],
   },
   {
     id: "bad-webhook-hmac",

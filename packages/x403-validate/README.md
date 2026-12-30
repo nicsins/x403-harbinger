@@ -28,7 +28,7 @@ node --import tsx src/cli.ts client -- node ../../examples/harbinger-client.mjs 
 
 ## Spec pinning
 
-`--spec 1.1` runs only checks registered for document revision 1.1. hp2.1 checks are **skip/pending** until the transition PR lands.
+`--spec 1.1` runs checks registered for document revision 1.1, including hp2.1 binding, nonce replay, discovery `grant.preferred`, and stream 403 challenge shape (sandbox + live server).
 
 ## Report
 

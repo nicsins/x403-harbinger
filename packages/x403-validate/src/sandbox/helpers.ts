@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { signHp2Offline } from "../grant/crypto.js";
+import { signHp21Offline, signHp2Offline } from "../grant/crypto.js";
 import { startSandbox, type SandboxHandle } from "./server.js";
 import type { CheckContext } from "../checks/types.js";
 import type { MutantDefects } from "./grant-gate.js";
@@ -23,6 +23,16 @@ export async function signHp2(
   ts: number,
 ): Promise<string> {
   return signHp2Offline(privateKey, txHash, route, ts);
+}
+
+export async function signHp21(
+  privateKey: `0x${string}`,
+  txHash: string,
+  route: string,
+  watchId: string,
+  ts: number,
+): Promise<string> {
+  return signHp21Offline(privateKey, txHash, route, watchId, ts);
 }
 
 /** Use ctx.sandbox when set (mutant runs); otherwise a fresh isolated server per check. */

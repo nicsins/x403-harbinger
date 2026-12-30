@@ -4,6 +4,7 @@
  */
 import { HP2_MAX_SKEW_MS, USDC_BASE } from "../constants.js";
 import { canonicalRoute, hp2Message, parseHp2Grant } from "../grant/hp2.js";
+import { hp21Message, parseHp21Grant } from "../grant/hp21.js";
 import type { CheckResult } from "../checks/types.js";
 
 export type GrantGradeInput = {
@@ -19,19 +20,21 @@ export type GrantGradeInput = {
 export function gradeGrantHeader(input: GrantGradeInput): CheckResult[] {
   const results: CheckResult[] = [];
   const raw = input.grant.trim();
+  const hp21 = parseHp21Grant(raw);
   const hp2 = parseHp2Grant(raw);
+  const signed = hp21 ?? hp2;
 
   results.push({
     id: "client.grant.0x-prefix",
     specSection: "§5.1",
     level: "MUST",
-    status: /^hp2\.0x[a-fA-F0-9]{64}\./.test(raw) ? "pass" : "fail",
+    status: /^hp2(\.1)?\.0x[a-fA-F0-9]{64}\./.test(raw) ? "pass" : "fail",
     run: "sandbox",
-    reasonCode: /^hp2\.0x/.test(raw) ? undefined : "grant-malformed",
-    evidence: { summary: `grant prefix ${raw.slice(0, 20)}…` },
+    reasonCode: /^hp2(\.1)?\.0x/.test(raw) ? undefined : "grant-malformed",
+    evidence: { summary: `grant prefix ${raw.slice(0, 24)}…` },
   });
 
-  if (!hp2) {
+  if (!signed) {
     results.push({
       id: "client.grant.parse",
       specSection: "§5.1",
@@ -39,12 +42,14 @@ export function gradeGrantHeader(input: GrantGradeInput): CheckResult[] {
       status: "fail",
       run: "sandbox",
       reasonCode: "grant-malformed",
-      evidence: { summary: "hp2 parse failed" },
+      evidence: { summary: "hp2/hp2.1 parse failed" },
     });
     return results;
   }
 
-  const msg = hp2Message(hp2.txHash, input.requestRoute, hp2.ts);
+  const msg = hp21
+    ? hp21Message(hp21.txHash, input.requestRoute, "w_btc_10_1h", hp21.ts)
+    : hp2Message(hp2!.txHash, input.requestRoute, hp2!.ts);
   const routeInMsg = msg.match(/route: (.+)/)?.[1];
   results.push({
     id: "client.grant.signing-route",
@@ -60,23 +65,26 @@ export function gradeGrantHeader(input: GrantGradeInput): CheckResult[] {
     id: "client.grant.tx-lowercase",
     specSection: "§5.2",
     level: "MUST",
-    status: hp2.txHash === hp2.txHash.toLowerCase() && msg.includes(hp2.txHash.toLowerCase()) ? "pass" : "fail",
+    status:
+      signed.txHash === signed.txHash.toLowerCase() && msg.includes(signed.txHash.toLowerCase())
+        ? "pass"
+        : "fail",
     run: "sandbox",
     reasonCode: "grant-malformed",
-    evidence: { summary: `tx ${hp2.txHash.slice(0, 12)}…` },
+    evidence: { summary: `tx ${signed.txHash.slice(0, 12)}…` },
   });
 
   results.push({
     id: "client.grant.ts-skew",
     specSection: "§5.4",
     level: "MUST",
-    status: Math.abs(input.nowMs - hp2.ts * 1000) <= HP2_MAX_SKEW_MS ? "pass" : "fail",
+    status: Math.abs(input.nowMs - signed.ts * 1000) <= HP2_MAX_SKEW_MS ? "pass" : "fail",
     run: "sandbox",
     reasonCode: "grant-stale",
-    evidence: { summary: `ts skew ${Math.abs(input.nowMs - hp2.ts * 1000)}ms` },
+    evidence: { summary: `ts skew ${Math.abs(input.nowMs - signed.ts * 1000)}ms` },
   });
 
-  const nonceKey = `${hp2.txHash}:${hp2.signature}`;
+  const nonceKey = `${signed.txHash}:${signed.signature}`;
   const replay = input.seenNonceKeys.has(nonceKey);
   input.seenNonceKeys.add(nonceKey);
   results.push({
@@ -129,9 +137,17 @@ export function gradeGrantHeader(input: GrantGradeInput): CheckResult[] {
     id: "client.grant.hp21.vector",
     specSection: "§5 (hp2.1)",
     level: "MUST",
-    status: "n/a",
+    status: hp21
+      ? msg.includes("watch:") && msg.includes("X403-HP-2.1 grant")
+        ? "pass"
+        : "fail"
+      : "n/a",
     run: "sandbox",
-    evidence: { summary: "hp2.1 wire vectors covered by static.hp21.vector-stream" },
+    evidence: {
+      summary: hp21
+        ? "hp2.1 client message shape"
+        : "hp2 grant; hp2.1 vectors via static.hp21.vector-stream",
+    },
   });
 
   void USDC_BASE;

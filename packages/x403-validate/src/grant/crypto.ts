@@ -9,6 +9,7 @@ import { join, dirname } from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hp2Message } from "./hp2.js";
+import { hp21Message } from "./hp21.js";
 
 function resolveTestVectorsDir(): string {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -112,4 +113,18 @@ export function signHp2Offline(
   const sk = hexToBytes(privateKeyHex);
   const sig = secp.sign(digest, sk);
   return `hp2.${txHash}.${ts}.${ethSignature(sig)}`;
+}
+
+export function signHp21Offline(
+  privateKeyHex: `0x${string}`,
+  txHash: string,
+  route: string,
+  watchId: string,
+  ts: number,
+): string {
+  const message = hp21Message(txHash, route, watchId, ts);
+  const digest = hashPersonalMessage(message);
+  const sk = hexToBytes(privateKeyHex);
+  const sig = secp.sign(digest, sk);
+  return `hp2.1.${txHash}.${ts}.${ethSignature(sig)}`;
 }

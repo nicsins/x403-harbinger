@@ -5,6 +5,7 @@
  */
 import { GRANT_MONITOR_GRACE_MS, GRANT_POLICY } from "../constants.js";
 import { recoverSignerAddress } from "./crypto.js";
+import { parseHp21Grant } from "./hp21.js";
 
 export type Hex = `0x${string}`;
 
@@ -22,7 +23,7 @@ export function parseHp2Grant(raw: string): Hp2Grant | null {
 export function parseTxGrant(raw: string): string | null {
   const m = TX_GRANT_RE.exec(raw.trim());
   if (m) return m[1]!.toLowerCase();
-  return parseHp2Grant(raw)?.txHash ?? null;
+  return parseHp21Grant(raw)?.txHash ?? parseHp2Grant(raw)?.txHash ?? null;
 }
 
 export function canonicalRoute(pathOrUrl: string): string {

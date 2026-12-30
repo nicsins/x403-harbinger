@@ -16,11 +16,12 @@ const checkFiles = readdirSync(join(pkgRoot, "src/checks/v1.1")).filter((f) => f
 const checks = [];
 for (const f of checkFiles) {
   const text = readFileSync(join(pkgRoot, "src/checks/v1.1", f), "utf8");
-  const re = /id:\s*"([^"]+)"[\s\S]*?covers:\s*\[([^\]]*)\]/g;
+  const re =
+    /^\s+id:\s*"([^"]+)",\s*\n\s+specSection:\s*"[^"]+",\s*\n\s+level:\s*"[^"]+",\s*\n\s+specVersions:\s*\[[^\]]*\],\s*\n\s+covers:\s*\[([^\]]*)\]/gm;
   let m;
   while ((m = re.exec(text)) !== null) {
     const covers = [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
-    if (covers.length) checks.push({ id: m[1], covers });
+    checks.push({ id: m[1], covers });
   }
 }
 

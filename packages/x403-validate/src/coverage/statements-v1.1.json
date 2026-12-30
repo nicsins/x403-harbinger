@@ -27,11 +27,12 @@
     { "id": "spec-5-5-no-move-used", "section": "§5.5", "level": "MUST NOT", "text": "No-move at window end MUST NOT increment used." },
     { "id": "spec-5-5-no-rebind", "section": "§5.5", "level": "MUST NOT", "text": "After expiry, tx MUST NOT be re-bound to another watch." },
     { "id": "spec-5-5-forfeit", "section": "§5.5", "level": "MUST", "text": "Unused credit is forfeited when binding expires or is exhausted." },
-    { "id": "spec-5-6-hp2-only", "section": "§5.6", "level": "MUST", "text": "New integrations MUST use hp2 only." },
+    { "id": "spec-5-6-hp2-only", "section": "§5.6", "level": "MUST", "text": "New integrations MUST use signed hp2.1 (preferred) or hp2 grants; hp1 is deprecated." },
     { "id": "spec-5-6-hp1-sunset", "section": "§5.6", "level": "MUST", "text": "hp1 after HP1_SUNSET returns grant-hp1-deprecated." },
     { "id": "spec-5-7-lua-atomic", "section": "§5.7", "level": "MUST", "text": "Production store MUST use Lua EVAL per transition when KV configured.", "exemption": "Upstash/Lua atomicity validated via lib cross-check and sandbox memory store; live KV not probed unpaid." },
     { "id": "spec-5-7-race-quota", "section": "§5.7", "level": "MUST", "text": "Concurrent fire MUST consume at most one quota unit.", "exemption": "Concurrency requires multi-instance harness; sandbox uses sequential fire tests." },
     { "id": "spec-6-challenge-403", "section": "§6", "level": "MUST", "text": "Unpaid GET /v1/stream returns 403 grant-required challenge." },
+    { "id": "spec-6-challenge-delivery", "section": "§6", "level": "MUST", "text": "Stream 403 challenge includes delivery[] and X-Harbinger-Delivery." },
     { "id": "spec-6-json-202", "section": "§6", "level": "MUST", "text": "JSON Accept returns 202 pending on successful open." },
     { "id": "spec-6-sse-200", "section": "§6", "level": "MUST", "text": "Accept text/event-stream returns 200 with one SSE event then close." },
     { "id": "spec-6-sse-no-hold", "section": "§6", "level": "MUST NOT", "text": "SSE MUST NOT hold socket for full watch window." },
@@ -65,6 +66,8 @@
     { "id": "errors-403-grant-expired", "section": "ERRORS", "level": "MUST", "text": "403 grant-expired past expiresAt." },
     { "id": "errors-403-grant-exhausted", "section": "ERRORS", "level": "MUST", "text": "403 grant-exhausted when used >= quota." },
     { "id": "hp21-message-watch", "section": "§5 (hp2.1)", "level": "MUST", "text": "hp2.1 signed message includes watch id matching X-Harbinger-Watch." },
-    { "id": "hp21-vector-stream", "section": "§5 (hp2.1)", "level": "MUST", "text": "hp2.1 test vector stream-watch-btc10 verifies EIP-191." }
+    { "id": "hp21-vector-stream", "section": "§5 (hp2.1)", "level": "MUST", "text": "hp2.1 test vector stream-watch-btc10 verifies EIP-191." },
+    { "id": "hp21-discovery-preferred", "section": "§8", "level": "MUST", "text": "Discovery grant.preferred is hp2.1 and includes hp21 advert block." },
+    { "id": "hp21-challenge-stream", "section": "§6", "level": "MUST", "text": "Stream 403 JSON challenge includes grant.preferred hp2.1 and hp21 block." }
   ]
 }

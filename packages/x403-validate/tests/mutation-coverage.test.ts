@@ -106,7 +106,7 @@ describe("mutation self-test", () => {
       }
     }
 
-    const unkilled = MUST_KILL.filter((id) => !id.includes("hp21") && !id.includes("pending") && !killed.has(id));
+    const unkilled = MUST_KILL.filter((id) => !id.includes("pending") && !killed.has(id));
     assert.equal(unkilled.length, 0, `MUST checks without killing mutant: ${unkilled.join(", ")}`);
   });
 });

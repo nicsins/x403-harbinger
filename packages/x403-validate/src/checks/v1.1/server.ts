@@ -140,6 +140,79 @@ export const serverChecks: RegisteredCheck[] = [
     },
   },
   {
+    id: "server.discovery.hp21-preferred",
+    specSection: "§8",
+    level: "MUST",
+    specVersions: ["1.1"],
+    covers: ["hp21-discovery-preferred"],
+    run: async (ctx) => {
+      if (skipLive(ctx)) {
+        return {
+          id: "server.discovery.hp21-preferred",
+          specSection: "§8",
+          level: "MUST",
+          status: "n/a",
+          run: "live",
+          evidence: { summary: "live-only" },
+        };
+      }
+      const r = await politeFetch(ctx, "/.well-known/harbinger");
+      const body = (await r.json()) as { grant?: { preferred?: string; hp21?: { scheme?: string } } };
+      const ok =
+        r.ok && body.grant?.preferred === "hp2.1" && body.grant?.hp21?.scheme === "hp2.1";
+      return {
+        id: "server.discovery.hp21-preferred",
+        specSection: "§8",
+        level: "MUST",
+        status: ok ? "pass" : "fail",
+        run: "live",
+        evidence: { summary: `preferred=${body.grant?.preferred}` },
+      };
+    },
+  },
+  {
+    id: "server.challenge.stream-shape",
+    specSection: "§6",
+    level: "MUST",
+    specVersions: ["1.1"],
+    covers: ["hp21-challenge-stream", "spec-6-challenge-delivery"],
+    run: async (ctx) => {
+      if (skipLive(ctx)) {
+        return {
+          id: "server.challenge.stream-shape",
+          specSection: "§6",
+          level: "MUST",
+          status: "n/a",
+          run: "live",
+          evidence: { summary: "live-only" },
+        };
+      }
+      const r = await politeFetch(ctx, "/v1/stream", {
+        headers: { [HEADERS.watch]: "w_btc_10_1h" },
+      } as unknown as RequestInit);
+      const body = (await r.json()) as {
+        grant?: { preferred?: string; hp21?: unknown };
+        delivery?: string[];
+      };
+      const deliveryHdr = r.headers.get(HEADERS.delivery) ?? "";
+      const ok =
+        r.status === 403 &&
+        Array.isArray(body.delivery) &&
+        body.delivery.length > 0 &&
+        deliveryHdr.length > 0 &&
+        body.grant?.preferred === "hp2.1" &&
+        body.grant?.hp21 != null;
+      return {
+        id: "server.challenge.stream-shape",
+        specSection: "§6",
+        level: "MUST",
+        status: ok ? "pass" : "fail",
+        run: "live",
+        evidence: { summary: `delivery=${deliveryHdr} preferred=${body.grant?.preferred}` },
+      };
+    },
+  },
+  {
     id: "server.headers.version",
     specSection: "§7",
     level: "MUST",

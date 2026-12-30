@@ -15,6 +15,7 @@ import {
   type PaymentVerifier,
 } from "./payment-verifier.js";
 import { checkGrantSandbox, type MutantDefects } from "./grant-gate.js";
+import { sandboxGrantAdvert } from "./grant-advert.js";
 
 export type SandboxWatch = GrantWatch & {
   id: string;
@@ -107,12 +108,14 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
   >();
   const hooks = new Map<string, { secret: string; callback: string; watchId: string }>();
 
-  const grantAdvert = {
-    scheme: "hp2",
-    form: "hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>",
-    payTo,
-    usdc: USDC_BASE,
-  };
+  const grantAdvert = defects.stripHp21Discovery
+    ? {
+        scheme: "hp2",
+        form: "hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>",
+        payTo,
+        usdc: USDC_BASE,
+      }
+    : sandboxGrantAdvert(payTo);
 
   function watchById(id: string | null): SandboxWatch | null {
     return watches.find((w) => w.id === id) ?? null;
@@ -187,6 +190,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         if (!defects.omitChallengeHeaders) {
           challengeHdrs[HEADERS.price] = `${w.priceUsdc} USDC`;
           challengeHdrs[HEADERS.advantage] = String(w.advantageMs);
+          if (!defects.omitChallengeDelivery) challengeHdrs[HEADERS.delivery] = "sse";
         }
         return json(
           {
@@ -196,6 +200,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
             payTo,
             asset: "USDC",
             grant: grantAdvert,
+            ...(defects.omitChallengeDelivery ? {} : { delivery: ["sse"] }),
           },
           403,
           challengeHdrs,
