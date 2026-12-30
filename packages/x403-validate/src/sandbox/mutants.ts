@@ -38,9 +38,9 @@ export const MUTANTS: Mutant[] = [
     targets: ["sandbox.grant.watch-binding", "sandbox.grant.hp21-tx-dedupe"],
   },
   {
-    id: "hp21-ignore-watch-binding",
-    description: "Verify hp2.1 grants with hp2 message (cross-watch accepted)",
-    defects: { verifyHp21AsHp2Message: true },
+    id: "hp21-cross-watch",
+    description: "Accept hp2.1 grants without verifying watch-bound signature",
+    defects: { acceptHp21CrossWatch: true },
     targets: ["sandbox.grant.hp21-watch-binding"],
   },
   {

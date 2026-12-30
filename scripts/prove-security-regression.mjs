@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Prove hp21 security + stream-race tests fail on main (pre-hp2.1) and pass on the fix branch.
+ * Prove hp21 security + stream-race tests fail on pre-hp2.1 base and pass on the current branch.
+ * Default base is the parent of merge 65b0c3b (#24); override with HARBINGER_SECURITY_BASE_REF.
  * Run from repo root: npm run test:security-regression
  */
 import { spawnSync } from "node:child_process";

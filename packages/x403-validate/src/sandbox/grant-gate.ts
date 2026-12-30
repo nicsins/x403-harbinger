@@ -70,8 +70,8 @@ export type MutantDefects = {
   ignoreLegacyPayTos?: boolean;
   requireWatchHeader?: boolean;
   acceptBadSignatures?: boolean;
-  /** Mutant: verify hp2.1 grants with hp2 message (ignores watch binding). */
-  verifyHp21AsHp2Message?: boolean;
+  /** Mutant: accept hp2.1 grants without signature verification (cross-watch binding). */
+  acceptHp21CrossWatch?: boolean;
   /** Mutant: discovery/challenge omit hp2.1 preferred advert. */
   stripHp21Discovery?: boolean;
   /** Mutant: stream 403 challenge omits delivery hints. */
@@ -117,7 +117,7 @@ export async function checkGrantSandbox(
     const signRoute = defects.wrongSigningRoute ?? route;
     const msgTx = defects.allowUppercaseTxInMessage ? signedGrant.txHash : tx;
     const message =
-      signedGrant.scheme === "hp2.1" && !defects.verifyHp21AsHp2Message
+      signedGrant.scheme === "hp2.1"
         ? hp21Message(msgTx, signRoute, watch.id, signedGrant.ts)
         : hp2Message(msgTx, signRoute, signedGrant.ts);
     const minAtomic = usdcAtomic(watch.priceUsdc);
@@ -143,7 +143,10 @@ export async function checkGrantSandbox(
     if (defects.rejectAllSignatures) {
       return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
     }
-    if (!defects.acceptBadSignatures) {
+    const skipSig =
+      defects.acceptBadSignatures ||
+      (defects.acceptHp21CrossWatch && signedGrant.scheme === "hp2.1");
+    if (!skipSig) {
       let sigOk = false;
       for (const p of payers) {
         const recovered = await recoverHp2Signer(message, signedGrant.signature);
@@ -153,9 +156,6 @@ export async function checkGrantSandbox(
         }
       }
       if (!sigOk) return { ok: false, status: 403, reason: "grant-bad-signature", txHash: tx };
-    }
-    if (signedGrant.scheme === "hp2" && existing && existing.watchId !== watch.id) {
-      return { ok: false, status: 403, reason: "grant-bound-to-other-watch", txHash: tx };
     }
     if (!defects.skipNonceClaim && !defects.acceptReplay) {
       const fresh = await store.claimNonce(`${tx}:${signedGrant.signature}`, HP2_NONCE_TTL_MS);
@@ -183,6 +183,15 @@ export async function checkGrantSandbox(
       paidAtomic: paid.toString(),
     };
     if (defects.skipWatchBinding) proposal.watchId = watch.id;
+  }
+
+  if (
+    signedGrant?.scheme === "hp2" &&
+    existing &&
+    existing.watchId !== watch.id &&
+    !defects.allowWatchRebind
+  ) {
+    return { ok: false, status: 403, reason: "grant-bound-to-other-watch", txHash: tx };
   }
 
   if (defects.allowWatchRebind && existing && existing.watchId !== watch.id) {
