@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { hp21Message, isValidGrant } from "../lib/grant";
-import { MemoryGrantStore } from "../lib/grant-store";
+import { MemoryGrantStore, type GrantStore } from "../lib/grant-store";
 import { synthTx, transferLog, mockRpc, addrTopic, PAY_TO_TOPIC, USDC, withEnv } from "./helpers";
 
 const TX = synthTx(0x7103);
@@ -42,7 +42,7 @@ test("crawl gate rejects legacy hp2 / hp1 / demo / empty", async () => {
 });
 
 test("crawl gate fail closed on store errors (hasCrawlTx / markCrawlTx)", async () => {
-  const broken: MemoryGrantStore = {
+  const broken: GrantStore = {
     kind: "memory",
     get: async () => null,
     redeem: async () => ({ ok: false, reason: "unbound" }),
