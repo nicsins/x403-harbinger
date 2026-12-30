@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Prove hp21-security tests fail on the #23 base and pass on the current branch.
+ * Prove hp21 security + stream-race tests fail on the #23 base and pass on the fix branch.
  * Run from repo root: npm run test:security-regression
  */
 import { spawnSync } from "node:child_process";
@@ -11,13 +11,15 @@ import { dirname, join } from "node:path";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE =
   process.env.HARBINGER_SECURITY_BASE_REF ?? "origin/dropship-research-superagency-x403-docs-v1-1-3cd9";
-const testRel = "tests/hp21-security.test.ts";
-const testAbs = join(root, testRel);
+const testRels = ["tests/hp21-security.test.ts", "tests/hp21-stream-race.test.ts"];
+const testBodies = Object.fromEntries(
+  testRels.map((rel) => [rel, { abs: join(root, rel), body: readFileSync(join(root, rel), "utf8") }]),
+);
 
 function runTest(label) {
   const r = spawnSync(
     process.execPath,
-    ["--import", "tsx", "--test", testRel],
+    ["--import", "tsx", "--test", ...testRels],
     {
       cwd: root,
       encoding: "utf8",
@@ -42,18 +44,21 @@ function git(args) {
 }
 
 const head = git(["rev-parse", "HEAD"]);
-const testBody = readFileSync(testAbs, "utf8");
 const stashNeeded = git(["status", "--porcelain"]).length > 0;
 if (stashNeeded) git(["stash", "push", "-u", "-m", "prove-security-regression"]);
 
 try {
   git(["checkout", "--detach", BASE]);
-  writeFileSync(join(root, testRel), testBody);
+  for (const rel of testRels) {
+    writeFileSync(testBodies[rel].abs, testBodies[rel].body);
+  }
   const basePass = runTest(`BASE ${BASE} (expect FAIL)`);
-  try {
-    unlinkSync(testAbs);
-  } catch {
-    /* not present on BASE */
+  for (const rel of testRels) {
+    try {
+      unlinkSync(testBodies[rel].abs);
+    } catch {
+      /* not present on BASE */
+    }
   }
   git(["checkout", "-f", head]);
   const fixPass = runTest(`FIX ${head} (expect PASS)`);

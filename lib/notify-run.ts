@@ -34,6 +34,7 @@ import {
   gateGrant,
   grantDeniedResponse,
   mintReceipt,
+  liveDeliveries,
   paidHooksLive,
   paidNotifyPausedResponse,
   paidStreamLive,
@@ -226,7 +227,7 @@ function fireBody(watch: Watch, m: Monitor, check: OkCheck, decision: Extract<Tr
     consumed: true,
     conditions: matched.map((l) => l.event),
     legs: decision.legs.map(legView),
-    delivery: watch.deliveries,
+    delivery: liveDeliveries(watch),
     source: {
       name: "yahoo-chart" as const,
       interval: "1m" as const,

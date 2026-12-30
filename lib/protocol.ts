@@ -72,6 +72,16 @@ export type Watch = {
   hot?: boolean;
 };
 
+/** Delivery rails in challenges and fire bodies — only rails live on this edge. */
+export function liveDeliveries(watch: Watch): DeliveryRail[] {
+  return watch.deliveries.filter((d) => {
+    if (d === "sse") return paidStreamLive();
+    if (d === "webhook") return paidHooksLive();
+    if (d === "agentmail") return paidAgentmailLive();
+    return true;
+  });
+}
+
 export const MAIL_WATCHES: Watch[] = [
   {
     id: "w_eth_funding",
@@ -410,8 +420,9 @@ export function challengeResponse(
     network: NETWORK,
     payTo: PAY_TO,
     grant: grantAdvert(H.grant),
-    delivery: watch.deliveries,
+    delivery: liveDeliveries(watch),
   };
+  const activeDelivery = liveDeliveries(watch).join(",");
   return new Response(JSON.stringify(body, null, 2), {
     status: 403,
     headers: {
@@ -423,7 +434,7 @@ export function challengeResponse(
       [H.event]: event,
       [H.price]: body.price,
       [H.advantage]: String(watch.advantageMs),
-      [H.delivery]: watch.deliveries.join(","),
+      [H.delivery]: activeDelivery,
       "cache-control": "no-store",
     },
   });

@@ -48,7 +48,7 @@ curl -sS -D - -o /tmp/challenge.json \
   "$ORIGIN/v1/stream"
 ```
 
-Expect `403` + `X-Harbinger-Forbidden: grant-required`, headers `X-Harbinger-Price`, `X-Harbinger-Watch`.
+Expect `403` + `X-Harbinger-Forbidden: grant-required`, headers `X-Harbinger-Price`, `X-Harbinger-Watch`, and `X-Harbinger-Delivery` listing only **live** rails on this edge (e.g. `sse` when AgentMail is paused in discovery).
 
 ```bash
 jq '{forbidden, watch, price, payTo, asset, grant}' /tmp/challenge.json

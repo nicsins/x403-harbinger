@@ -85,7 +85,11 @@ describe("GET /v1/stream", () => {
     const r = await stream(W("w_btc_10_1h"));
     assert.equal(r.status, 403);
     assert.equal(r.headers.get("X-Harbinger-Forbidden"), "grant-required");
+    assert.equal(r.headers.get("X-Harbinger-Delivery"), "sse");
     assert.equal(r.headers.get("X-Harbinger-Price"), "0.22 USDC");
+    const body = (await r.json()) as { delivery?: string[] };
+    assert.deepEqual(body.delivery, ["sse"]);
+    assert.doesNotMatch(r.headers.get("X-Harbinger-Delivery") ?? "", /agentmail/);
   });
   test("unpaid, no watch -> 403 (unchanged)", async () => {
     assert.equal((await stream({})).status, 403);

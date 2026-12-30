@@ -28,6 +28,7 @@ Example grants vs vectors: `tests/examples-grant.test.ts` (included in `test:uni
 | 6 | Challenge includes `price`, `payTo`, watch id header | Headers + body |
 | 7 | No HTTP 402 on stream | Status not 402 |
 | 8 | AgentMail notify paused | Discovery `.notify.agentmail.status` = `paused` |
+| 8b | Challenge `X-Harbinger-Delivery` omits paused rails | Stream 403: no `agentmail` in header when discovery shows AgentMail `paused` |
 | 9 | `GET /v1/tape` 200 without grant | `curl -sI $ORIGIN/v1/tape` |
 |10 | hp2 message routes strip `/api` | Unit: `tests/hp2.test.ts` canonical route |
 |11 | Signature vectors verify | `node test-vectors/verify.mjs` |

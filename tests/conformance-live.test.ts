@@ -80,6 +80,9 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
     assert.equal(r.headers.get("X-Harbinger-Version"), "x403-HARBINGER/1.0");
     assert.equal(r.headers.get("X-Harbinger-Watch"), WATCH);
     assert.ok(r.headers.get("X-Harbinger-Price"));
+    const deliveryHdr = r.headers.get("X-Harbinger-Delivery") ?? "";
+    assert.ok(deliveryHdr.length > 0);
+    assert.doesNotMatch(deliveryHdr, /agentmail/);
     const body = (await r.json()) as Record<string, unknown>;
     assert.equal(body.forbidden, "grant-required");
     assert.equal(body.watch, WATCH);

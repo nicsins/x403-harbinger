@@ -256,7 +256,7 @@ sequenceDiagram
 | `X-Harbinger-Correlation` | Response | On fire/no-move | Pearson value or `n/a` |
 | `X-Harbinger-Advantage-Window` | Response | Challenge/fire | Catalog `advantageMs` as string |
 | `X-Harbinger-Price` | Response | Challenge | e.g. `0.22 USDC` |
-| `X-Harbinger-Delivery` | Response | Challenge/fire | Comma-separated rails |
+| `X-Harbinger-Delivery` | Response | Challenge/fire | Comma-separated **live** rails on this edge (omit paused rails, e.g. AgentMail when `notify.agentmail.status` is `paused`) |
 | `X-Harbinger-Crawl` | Request | Crawl mode | `1` for grant-gated crawl reads |
 | `X-Harbinger-Signature` | Response (webhook) | On POST | `sha256=<hmac-hex>` body MAC |
 

@@ -23,7 +23,7 @@ async function discovery(origin) {
 async function streamChallenge(origin) {
   const { r, body } = await liveGetJson(origin, "/v1/stream", { "X-Harbinger-Watch": "w_btc_10_1h" });
   assert.equal(r.status, 403);
-  return body;
+  return { body, deliveryHeader: r.headers.get("x-harbinger-delivery") };
 }
 
 function stripGrantCompat(grant) {
@@ -49,6 +49,9 @@ assert.deepEqual(stripDiscCompat(prevD), stripDiscCompat(prodD), "discovery diff
 assert.deepEqual(stripGrantCompat(prevC.grant), stripGrantCompat(prodC.grant), "stream 403 grant block differs beyond transition fields");
 
 const citationDiff = prevD.citation !== prodD.citation;
+const deliveryHeaderDiff = prevC.deliveryHeader !== prodC.deliveryHeader;
+const agentmailPaused =
+  prevD.notify?.agentmail?.status === "paused" || prodD.notify?.agentmail?.status === "paused";
 console.log(JSON.stringify({
   ok: true,
   preview: previewOrigin,
@@ -56,6 +59,13 @@ console.log(JSON.stringify({
   citationChanged: citationDiff,
   previewCitation: prevD.citation,
   prodCitation: prodD.citation,
+  deliveryHeader: {
+    preview: prevC.deliveryHeader,
+    prod: prodC.deliveryHeader,
+    changed: deliveryHeaderDiff,
+    expectedWhenAgentmailPaused: agentmailPaused,
+    previewOmitsAgentmail: prevC.deliveryHeader ? !prevC.deliveryHeader.includes("agentmail") : null,
+  },
   previewGrantAdditive: {
     schemes: prevD.grant?.schemes,
     preferred: prevD.grant?.preferred,
