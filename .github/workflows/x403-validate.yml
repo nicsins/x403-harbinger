@@ -37,6 +37,6 @@ jobs:
       - name: x403-validate suite
         working-directory: packages/x403-validate
         run: npm run validate:all
-      - name: Client mode — Python hp2-grant.py (vectors)
+      - name: Client mode — reference redeem (hp2.1)
         working-directory: packages/x403-validate
-        run: npm run validate:client -- -- python3 ../../examples/hp2-grant.py --vector stream-basic
+        run: npm run validate:client -- -- node tests/fixtures/redeem-stream-hp21.mjs

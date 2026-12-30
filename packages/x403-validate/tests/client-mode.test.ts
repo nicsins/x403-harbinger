@@ -36,7 +36,7 @@ describe("client mode", () => {
   });
 
   test("reference redeem fixtures pass client grant checks", async () => {
-    for (const fixture of ["redeem-stream-hp21.mjs"] as const) {
+    for (const fixture of ["redeem-stream-hp21.mjs", "redeem-stream-hp2.mjs"] as const) {
       const report = await runClientMode({
         specVersion: "1.1",
         command: [process.execPath, join(pkgRoot, "tests/fixtures", fixture)],
