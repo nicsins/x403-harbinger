@@ -7,6 +7,7 @@
  * Usage:
  *   node examples/harbinger-client.mjs --origin https://www.x403-harbinger.com --watch w_btc_10_1h
  *   node examples/harbinger-client.mjs --live-pay --private-key 0x... --tx-hash 0x...
+ *   node examples/harbinger-client.mjs --legacy-hp2   # legacy wire format only
  */
 import { parseArgs } from "node:util";
 
@@ -15,6 +16,7 @@ const { values: args } = parseArgs({
     origin: { type: "string", default: "https://www.x403-harbinger.com" },
     watch: { type: "string", default: "w_btc_10_1h" },
     "live-pay": { type: "boolean", default: false },
+    "legacy-hp2": { type: "boolean", default: false },
     "private-key": { type: "string" },
     "tx-hash": { type: "string" },
   },
@@ -41,6 +43,12 @@ function hp21Message(txHash, route, watchId, ts) {
   return `X403-HP-2.1 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nwatch: ${watchId}\nts: ${ts}`;
 }
 
+function hp2Message(txHash, route, ts) {
+  return `X403-HP-2 grant\ntx: ${txHash.toLowerCase()}\nroute: ${route}\nts: ${ts}`;
+}
+
+const legacyHp2 = () => Boolean(args["legacy-hp2"]) || process.env.LEGACY_HP2 === "1";
+
 async function main() {
   const disc = await discover();
   console.log("discovery payTo", disc.payTo, "usdc", disc.grant?.usdc);
@@ -56,7 +64,10 @@ async function main() {
     const ts = Math.floor(Date.now() / 1000);
     const fakeTx = args["tx-hash"] ?? "0x" + "22".repeat(32);
     console.log("\n[dry-run] Would pay USDC to", disc.payTo, "for", ch.body?.price);
-    console.log("[dry-run] sign message:\n" + hp21Message(fakeTx, "/v1/stream", WATCH, ts));
+    const msg = legacyHp2()
+      ? hp2Message(fakeTx, "/v1/stream", ts)
+      : hp21Message(fakeTx, "/v1/stream", WATCH, ts);
+    console.log(`[dry-run] sign message (${legacyHp2() ? "legacy hp2" : "hp2.1"}):\n` + msg);
     console.log("[dry-run] Then GET /v1/stream with X-Harbinger-Grant and poll with fresh signatures.");
     console.log("\nPass --live-pay with --private-key and --tx-hash after you send USDC yourself (not run in QA).");
     return;
@@ -69,9 +80,14 @@ async function main() {
   const { privateKeyToAccount } = await import("viem/accounts");
   const account = privateKeyToAccount(args["private-key"]);
   const ts = Math.floor(Date.now() / 1000);
-  const message = hp21Message(args["tx-hash"], "/v1/stream", WATCH, ts);
+  const legacy = legacyHp2();
+  const message = legacy
+    ? hp2Message(args["tx-hash"], "/v1/stream", ts)
+    : hp21Message(args["tx-hash"], "/v1/stream", WATCH, ts);
   const signature = await account.signMessage({ message });
-  const grant = `hp2.1.${args["tx-hash"]}.${ts}.${signature}`;
+  const grant = legacy
+    ? `hp2.${args["tx-hash"]}.${ts}.${signature}`
+    : `hp2.1.${args["tx-hash"]}.${ts}.${signature}`;
   const r = await fetch(`${ORIGIN}/v1/stream`, {
     headers: {
       accept: "application/json",

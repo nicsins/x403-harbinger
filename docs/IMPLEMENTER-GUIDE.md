@@ -8,8 +8,8 @@ Runnable examples (quoted below):
 
 | Language | File |
 |---|---|
-| TypeScript / Node (viem) | `examples/hp2-grant.mjs` |
-| Python (eth-account 0.14) | `examples/hp2-grant.py` |
+| TypeScript / Node (viem, **hp2.1** default) | `examples/hp2-grant.mjs` |
+| Python (eth-account 0.14, **hp2.1** default) | `examples/hp2-grant.py` |
 | Webhook HMAC | `examples/webhook-hmac.mjs` |
 | Handshake client | `examples/harbinger-client.mjs` |
 
@@ -109,9 +109,11 @@ ts: <unixSeconds>
 Fixed test vectors are in `test-vectors/signatures.json` (`hp2.1` and legacy `hp2` schemes). Offline check:
 
 ```bash
-node examples/hp2-grant.mjs --vector stream-basic
 node examples/hp2-grant.mjs --vector stream-watch-btc10
-python3 examples/hp2-grant.py --vector stream-basic   # pip install 'eth-account==0.14.0'
+python3 examples/hp2-grant.py --vector stream-watch-btc10   # pip install 'eth-account==0.14.0'
+# Legacy hp2 (transition only):
+node examples/hp2-grant.mjs --legacy-hp2 --vector stream-basic
+LEGACY_HP2=1 python3 examples/hp2-grant.py --legacy-hp2 --vector stream-basic
 ```
 
 Grant header:
