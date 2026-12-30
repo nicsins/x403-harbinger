@@ -21,6 +21,18 @@ jobs:
       - run: npm ci
       - run: npm run vectors:verify
 
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --package-lock-only --no-audit --no-fund
+      - run: npm ci
+      - run: npm run typecheck
+
   unit:
     name: unit
     runs-on: ubuntu-latest

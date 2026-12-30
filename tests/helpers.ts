@@ -79,7 +79,7 @@ export function mockRpc(
 ) {
   const calls: string[] = [];
   const original = globalThis.fetch;
-  globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const parsed = JSON.parse(String(init?.body ?? "{}"));
     if (Array.isArray(parsed)) throw new Error("unexpected rpc batch");
     const req = parsed as { id?: number; method: string; params: string[] };
@@ -91,7 +91,7 @@ export function mockRpc(
         });
       }
       // hp2 EOA verify uses viem/Base RPC; only receipts are mocked in route tests.
-      return original(_url as RequestInfo, init);
+      return original(input, init);
     }
     const tx = String(req.params[0]).toLowerCase();
     calls.push(tx);
