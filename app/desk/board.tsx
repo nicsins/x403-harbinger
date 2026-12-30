@@ -67,7 +67,7 @@ export function Board({ initial }: { initial: DeskSnapshot }) {
           <h1 className="display">Watch it tick. That's the free one.</h1>
           <p className="muted">
             Hot coins, the loudest G10 pair, Tesla live. SpaceX, xAI, and X stay last-reported marks.
-            Refresh when you want another hit. The join still answers 403 until hp1 — that's how you
+            Refresh when you want another hit. The join still answers 403 until you send a signed hp2.1 grant — that's how you
             know it's worth coming back. Not investment advice.
           </p>
           <div style={{ marginTop: 16 }}>

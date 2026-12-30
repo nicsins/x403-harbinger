@@ -29,7 +29,7 @@ export default function ServicesPage() {
   return (
     <main className="main services">
       <p className="pill danger" role="note">
-        Preview draft — not published · prices and founder claims marked [CONFIRM] pending Nic sign-off
+        Draft service page · fees and final terms are set out in a written proposal
       </p>
 
       <section className="rise" aria-labelledby="hero-heading">
@@ -91,9 +91,9 @@ export default function ServicesPage() {
           engagement can include exposure and configuration review, hands-on
           penetration testing within written rules of engagement, a
           business-impact summary, reproducible technical findings, and a
-          prioritized remediation plan. A report walkthrough and one
-          verification of the originally reported fixes within 30 days of
-          delivery are included in the agreed scope.
+          prioritized remediation plan. A report walkthrough and any
+          verification of the originally reported fixes are set out in the
+          written proposal.
         </p>
         <p>
           <strong>What you receive:</strong> a scoped assessment, executive
@@ -104,7 +104,7 @@ export default function ServicesPage() {
           <strong>Who does what:</strong> Nic leads the engagement and
           business-risk briefing. A named, qualified security practitioner
           performs and signs off the technical test.{" "}
-          <span className="confirm">[CONFIRM]</span> We confirm that
+          We confirm that
           practitioner, their relevant experience, and any delivery partner
           before you commit. We do not accept a test until the technical
           delivery role is filled.
@@ -144,8 +144,8 @@ export default function ServicesPage() {
         <p>
           <strong>What you receive:</strong> a decision brief, source register,
           entity/ownership information where lawfully available, relevant
-          publicly documented history within scope, unresolved questions, and one
-          factual correction round.
+          publicly documented history within scope, unresolved questions, and the
+          agreed review process.
         </p>
         <p>
           <strong>Who does what:</strong> Harbinger coordinates the question,
@@ -153,7 +153,7 @@ export default function ServicesPage() {
           investigative work, restricted-record access, or regulated screening
           are performed only by an appropriately licensed and authorized provider
           under a separately disclosed scope.{" "}
-          <span className="confirm">[CONFIRM]</span> If that provider is not
+          If that provider is not
           confirmed, that work is not offered or accepted. Public availability
           alone does not remove licensing requirements; we check jurisdiction and
           purpose before accepting research.
@@ -245,19 +245,13 @@ export default function ServicesPage() {
 
       <section id="about" className="panel" aria-labelledby="about-heading">
         <p className="tape">
-          Founder <span className="confirm">[CONFIRM]</span>
+          Founder
         </p>
         <h2 id="about-heading" className="display">
           Led by an operator who understands real-world consequences
         </h2>
         <p>
-          Nic&apos;s background combines Army military-intelligence and airborne
-          service with the 525th, SERE training, and hands-on commercial
-          execution: operating an REO renovation business handling approximately
-          $1 million in assets per month, hotel rehabilitation project management
-          involving Holiday Inn, La Quinta and Best Western properties, and
-          festival/event work with municipalities.{" "}
-          <span className="confirm">[CONFIRM — Nic factual sign-off required]</span>
+          Nic leads Harbinger engagements. Pricing on request.
         </p>
         <p>
           That experience shapes how Harbinger works: clear objectives, verified
@@ -307,7 +301,7 @@ export default function ServicesPage() {
 
       <section id="cost" className="panel" aria-labelledby="cost-heading">
         <p className="tape">
-          Cost <span className="confirm">[CONFIRM — proposed anchors]</span>
+          Cost
         </p>
         <h2 id="cost-heading" className="display">
           Cost
@@ -316,82 +310,62 @@ export default function ServicesPage() {
           Premium, fixed-scope work. The final proposal sets one agreed fee for
           the stated deliverables; there are no automatic add-ons, hidden seller
           markups, or promotional discounts. Larger, more complex or urgent work
-          is quoted higher before acceptance. All amounts below are USD.
+          is quoted higher before acceptance. Pricing is available on request.
         </p>
         <div className="cost-table-wrap" role="region" aria-label="Engagement fees">
           <table className="cost-table">
             <caption className="sr-only">
-              Proposed professional fees by engagement type
+              Professional services by engagement type
             </caption>
             <thead>
               <tr>
                 <th scope="col">Engagement</th>
-                <th scope="col">Proposed fee and included scope</th>
+                <th scope="col">Fee and included scope</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <th scope="row">Security audit with penetration test</th>
                 <td>
-                  <strong>From $5,000</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span> for one explicitly
-                  scoped small web application or external target set. Includes
-                  the agreed manual test, report, walkthrough, and one scoped
-                  retest within 30 days. Final fee depends on assets,
-                  accounts/roles, test depth and approved specialist delivery.
+                  <strong>Pricing on request</strong> for an explicitly scoped web
+                  application or external target set. Includes the agreed manual test,
+                  report and walkthrough. Any retest is set out in the written proposal.
+                  Final fee depends on assets, accounts/roles, test depth and approved
+                  specialist delivery.
                 </td>
               </tr>
               <tr>
                 <th scope="row">Focused business decision brief</th>
                 <td>
-                  <strong>$1,500</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span> for one business
-                  entity, one jurisdiction and one defined decision question, up
-                  to 10 analyst hours including reporting. Extra entities,
-                  restricted records or wider scope require a separately accepted
-                  quote; no automatic hourly overrun.
+                  <strong>Pricing on request</strong> for a defined business,
+                  jurisdiction and decision question. The written proposal sets the scope
+                  and analyst time. Extra entities, restricted records or wider scope
+                  require a separately accepted quote; no automatic hourly overrun.
                 </td>
               </tr>
               <tr>
                 <th scope="row">Extended business due diligence</th>
                 <td>
-                  <strong>From $3,500</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span> for a separately
-                  defined multi-source or multi-entity brief. Regulated personal
-                  screening/investigations are separately quoted only after
-                  licensed-provider and compliance confirmation.
+                  <strong>Pricing on request</strong> for a separately defined
+                  multi-source or multi-entity brief. Regulated personal screening/
+                  investigations are separately quoted only after licensed-provider and
+                  compliance confirmation.
                 </td>
               </tr>
               <tr>
                 <th scope="row">Rare-item search and acquisition</th>
                 <td>
-                  <strong>$750 search retainer</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span>, credited against a
-                  total professional fee of{" "}
-                  <strong>
-                    the greater of $750 or 25% of the item purchase price before
-                    taxes and shipping
-                  </strong>
-                  . Example: a $4,000 item produces a $1,000 total professional
-                  fee, of which $750 has already been paid. If no purchase
-                  occurs, the completed search fee is $750; purchase funds are
-                  not charged.
+                  <strong>Pricing on request</strong>. The written proposal sets out
+                  any search retainer, the professional fee and what happens if no purchase
+                  occurs, before work starts.
                 </td>
               </tr>
               <tr>
                 <th scope="row">Event-ticket acquisition</th>
                 <td>
-                  <strong>$350 engagement retainer</strong>{" "}
-                  <span className="confirm">[CONFIRM]</span>, credited against a
-                  total professional fee of{" "}
-                  <strong>
-                    the greater of $350 or 20% of the seller&apos;s ticket
-                    subtotal before separately itemized seller fees and taxes
-                  </strong>
-                  . Example: a $2,000 ticket subtotal produces a $400 total
-                  professional fee, of which $350 has already been paid. The
-                  retainer covers the agreed search/attempt even if no tickets
-                  are obtained.
+                  <strong>Pricing on request</strong>. The written proposal sets out
+                  any engagement retainer, the professional fee and the terms if no tickets
+                  are obtained, before work starts.
                 </td>
               </tr>
             </tbody>
@@ -403,7 +377,7 @@ export default function ServicesPage() {
           costs—not included in professional fees. We itemize the total and
           obtain your approval before any third-party spend. The spending
           ceiling includes both our fee and all expected third-party costs.
-          There is no second commission on top of the fee formula. These
+          Any commission is disclosed in the written proposal. These
           services are scoped and invoiced separately from Harbinger&apos;s
           existing automated API products; no existing wallet or API payment
           instruction is changed.

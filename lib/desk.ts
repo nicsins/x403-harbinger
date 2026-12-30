@@ -1,4 +1,4 @@
-/** Public free desk. Last prints are free. Joins still 403 until hp1. */
+/** Public free desk. Last prints are free. Joins still 403 until a signed hp2.1 grant. */
 
 export type HotCoin = {
   id: string;
@@ -60,7 +60,7 @@ export const X_DESK: XName[] = [
     id: "xai",
     name: "xAI",
     listed: false,
-    mark: "$230B last standalone (Jan 2026 Series E); folded into SpaceX",
+    mark: "Folded into SpaceX in 2026",
     source: "CNBC",
     note: "Private. Grok trains here. Not a live quote.",
   },

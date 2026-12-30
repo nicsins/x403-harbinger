@@ -81,7 +81,6 @@ export function Desk() {
   const [busy, setBusy] = useState(false);
   const [klass, setKlass] = useState<"all" | "crypto" | "forex" | "equity">("all");
   const [onlyFired, setOnlyFired] = useState(false);
-  const [ping, setPing] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -147,13 +146,6 @@ export function Desk() {
     }
   }
 
-  async function pingWatch(id: string) {
-    const res = await fetch(`/v1/stream?watch=${encodeURIComponent(id)}`, {
-      headers: { [H.grant]: DEMO_GRANT, [H.watch]: id },
-    });
-    setPing(await res.text());
-  }
-
   const tape = useMemo(() => {
     return klass === "all" ? snap.tape : snap.tape.filter((r) => r.klass === klass);
   }, [snap, klass]);
@@ -168,7 +160,7 @@ export function Desk() {
           <p className="muted">
             A durable catalog of notification watches. Scouts pull live hour bars across crypto, G10, and
             equities. The joiner fires only when named percent moves line up inside a window. Herald still
-            answers 403 until an hp1 grant. Correlation scores are estimates, not investment advice.
+            answers 403 until you send a signed hp2.1 grant. Correlation scores are estimates, not investment advice.
           </p>
           <div className="row" style={{ marginTop: 20 }}>
             <button className="btn primary" disabled={busy} onClick={() => void patrol()}>
@@ -321,7 +313,7 @@ export function Desk() {
                 <span className="pill">{w.logic.toUpperCase()}</span>
                 <span className="pill">{w.windowMinutes}m</span>
                 <span className="pill">{w.priceUsdc} USDC</span>
-                <span className="pill">ρ {w.score.toFixed(2)}</span>
+                <span className="pill">score {snap.ranAt ? w.score.toFixed(2) : "—"}</span>
               </div>
               <ul className="list">
                 {w.legs.map((l) => (
@@ -333,9 +325,9 @@ export function Desk() {
                 ))}
               </ul>
               <div className="row" style={{ marginTop: 12 }}>
-                <button className="btn primary" onClick={() => void pingWatch(w.id)}>
-                  Grant {DEMO_GRANT}
-                </button>
+                <Link className="btn primary" href="/spec">
+                  How to use an hp2.1 grant
+                </Link>
               </div>
             </article>
           ))}
@@ -356,8 +348,8 @@ export function Desk() {
         </article>
         <article className="panel">
           <p className="tape">Last ping</p>
-          <p className="muted">Discovery is public. The stream is forbidden until hp1.</p>
-          {ping ? <pre style={{ marginTop: 12 }}>{ping}</pre> : <p className="mono" style={{ marginTop: 12 }}>No grant yet.</p>}
+          <p className="muted">Discovery is public. The stream is forbidden until you send a signed hp2.1 grant.</p>
+          <p className="mono" style={{ marginTop: 12 }}>No grant yet.</p>
         </article>
       </section>
     </main>
