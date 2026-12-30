@@ -8,8 +8,8 @@
     "build": "next build",
     "start": "next start",
     "test": "node --import tsx --test tests/*.test.ts",
-    "test:unit": "HARBINGER_SKIP_LIVE=1 node --import tsx --test tests/*.test.ts",
-    "test:conformance": "node --import tsx --test tests/conformance-live.test.ts",
+    "test:unit": "node scripts/run-unit-tests.mjs",
+    "test:conformance": "node scripts/run-conformance.mjs",
     "vectors:generate": "node test-vectors/generate.mjs",
     "vectors:verify": "node test-vectors/verify.mjs",
     "typecheck": "tsc --noEmit -p ."

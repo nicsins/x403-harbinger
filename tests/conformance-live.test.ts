@@ -24,10 +24,12 @@ async function reachable(): Promise<boolean> {
   }
 }
 
+const isCi = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
+
 async function liveGuard(): Promise<"run" | "skip" | "fail"> {
   if (SKIP) return "skip";
   const ok = await reachable();
-  if (!ok && !ALLOW_OFFLINE) return "fail";
+  if (!ok && (isCi || !ALLOW_OFFLINE)) return "fail";
   if (!ok) return "skip";
   return "run";
 }
@@ -36,7 +38,13 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
   test("discovery shape, payTo, hp2, USDC", async () => {
     const g = await liveGuard();
     if (g === "skip") return test.skip("live host unreachable or HARBINGER_SKIP_LIVE");
-    if (g === "fail") throw new Error(`live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`);
+    if (g === "fail") {
+      throw new Error(
+        isCi
+          ? `live origin unreachable (${ORIGIN})`
+          : `live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`,
+      );
+    }
     const r = await fetch(`${ORIGIN}/.well-known/harbinger`, { headers: { accept: "application/json" } });
     assert.equal(r.status, 200);
     assert.match(r.headers.get("content-type") ?? "", /vnd\.x403\.harbinger\+json/);
@@ -54,7 +62,13 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
   test("stream 403 grant-required challenge headers", async () => {
     const g = await liveGuard();
     if (g === "skip") return test.skip("live host unreachable or HARBINGER_SKIP_LIVE");
-    if (g === "fail") throw new Error(`live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`);
+    if (g === "fail") {
+      throw new Error(
+        isCi
+          ? `live origin unreachable (${ORIGIN})`
+          : `live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`,
+      );
+    }
     const disc = (await fetch(`${ORIGIN}/.well-known/harbinger`).then((x) => x.json())) as { payTo: string };
     const r = await fetch(`${ORIGIN}/v1/stream`, {
       headers: { accept: "application/json", "X-Harbinger-Watch": WATCH },
@@ -76,7 +90,13 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
   test("watches public JSON", async () => {
     const g = await liveGuard();
     if (g === "skip") return test.skip("live host unreachable or HARBINGER_SKIP_LIVE");
-    if (g === "fail") throw new Error(`live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`);
+    if (g === "fail") {
+      throw new Error(
+        isCi
+          ? `live origin unreachable (${ORIGIN})`
+          : `live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`,
+      );
+    }
     const r = await fetch(`${ORIGIN}/v1/watches`, { headers: { accept: "application/json" } });
     assert.equal(r.status, 200);
     const body = (await r.json()) as { watches?: unknown[] };
@@ -86,7 +106,13 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
   test("agentmail notify paused in discovery", async () => {
     const g = await liveGuard();
     if (g === "skip") return test.skip("live host unreachable or HARBINGER_SKIP_LIVE");
-    if (g === "fail") throw new Error(`live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`);
+    if (g === "fail") {
+      throw new Error(
+        isCi
+          ? `live origin unreachable (${ORIGIN})`
+          : `live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`,
+      );
+    }
     const d = (await fetch(`${ORIGIN}/.well-known/harbinger`).then((x) => x.json())) as {
       notify?: { agentmail?: { status?: string } };
     };

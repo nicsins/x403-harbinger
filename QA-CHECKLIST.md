@@ -8,8 +8,10 @@ Automated assist (no spend):
 npm install
 npm run vectors:verify
 npm run test:conformance    # fails if host unreachable unless CONFORMANCE_ALLOW_OFFLINE=1
-npm run test:unit           # hp2 route fixtures (post–QA B fix); hp1 sunset no longer fails suite
+npm run test:unit           # hp2 route fixtures; local default skips live-receipt via HARBINGER_SKIP_LIVE=1
 ```
+
+**CI (GitHub Actions `CI` workflow):** `vectors-verify`, `unit` (no skips), `conformance` (strict live, unpaid).
 
 Example grants vs vectors: `tests/examples-grant.test.ts` (included in `test:unit`).
 
