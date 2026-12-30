@@ -145,6 +145,7 @@ export const sandboxSecurityChecks: RegisteredCheck[] = [
       const skip = guard(ctx, self);
       if (skip) return skip;
       let ok = false;
+      let detail = "";
       await withSandbox(ctx, async (sb) => {
         const keys = loadTestKeys();
         const tx = "0x" + "e3".repeat(32);
@@ -166,6 +167,7 @@ export const sandboxSecurityChecks: RegisteredCheck[] = [
         });
         const forbidden = r2.headers.get(HEADERS.forbidden);
         ok = r1.status === 202 && r2.status === 403 && forbidden === "grant-replayed";
+        if (!ok) detail = `r1=${r1.status} r2=${r2.status} forbidden=${forbidden ?? "none"}`;
       });
       return {
         id: self.id,
@@ -173,11 +175,7 @@ export const sandboxSecurityChecks: RegisteredCheck[] = [
         level: self.level,
         status: ok ? "pass" : "fail",
         run: "sandbox",
-        evidence: {
-          summary: ok
-            ? "malleable sig blocked"
-            : `malleable sig blocked ${ok} (see r1/r2 in run)`,
-        },
+        evidence: { summary: ok ? "malleable sig blocked" : detail || "malleable sig not blocked" },
       };
     },
   },
