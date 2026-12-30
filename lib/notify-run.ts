@@ -20,7 +20,7 @@ import {
   parseTxGrant,
   type GrantCheck,
 } from "@/lib/grant";
-import type { GrantBinding } from "@/lib/grant-store";
+import { grantStoreFromEnv, type GrantBinding } from "@/lib/grant-store";
 import { callbackIsPublic, newHookSecret, signBody, validateCallbackUrl } from "@/lib/hook-delivery";
 import { fetchInstrumentQuotes, type InstrumentQuote } from "@/lib/live-quote";
 import { QUOTE_FUTURE_SKEW_MS, QUOTE_MAX_AGE_MS } from "@/lib/markets";
@@ -89,8 +89,17 @@ async function recoverMonitorHeldGrant(
   }
   if (!m || m.grantKey !== txHash || m.watchId !== watch.id) return null;
   const now = nowMs();
-  // Pending: allow through the deadline (+grace). Terminal: always allow reading the result.
-  if (m.status === "pending" && now > monitorCoverUntil(m.deadlineAt)) return null;
+  if (m.status !== "pending") {
+    const grantStore = grantStoreFromEnv();
+    const binding = grantStore ? await grantStore.get(txHash).catch(() => null) : null;
+    if (!binding || binding.watchId !== watch.id) return null;
+    return {
+      ok: true,
+      watch,
+      check: { ok: true, kind: "tx", txHash, binding },
+    };
+  }
+  if (now > monitorCoverUntil(m.deadlineAt)) return null;
   await coverGrantForMonitor(txHash, watch.id, Math.max(monitorCoverUntil(m.deadlineAt), now + 60_000));
   const check = await checkGrant(grantRaw, watchIdRaw, watch, {
     consume: false,
@@ -595,7 +604,13 @@ export async function handleHookPost(request: Request): Promise<Response> {
 function hookForbidden(reason: string): Response {
   return new Response(JSON.stringify({ forbidden: reason }), {
     status: 403,
-    headers: { "content-type": MEDIA, [H.forbidden]: reason, [H.version]: PROTOCOL, ...corsHeaders() },
+    headers: {
+      "content-type": MEDIA,
+      [H.forbidden]: reason,
+      [H.version]: PROTOCOL,
+      ...corsHeaders(),
+      "cache-control": "no-store",
+    },
   });
 }
 

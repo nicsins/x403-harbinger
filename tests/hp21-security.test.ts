@@ -112,7 +112,7 @@ describe("crawl grant shared across instances (Upstash)", () => {
     };
   }
 
-  test("crawl gate fails closed on shared Upstash store: no RPC, no crawltx marker (HIGH-2 hotfix)", async () => {
+  test("crawl gate rejects unsigned hp1 on shared Upstash store (no RPC, no crawltx marker)", async () => {
     redis.clear();
     const unmock = mockUpstashFetch();
     try {
@@ -129,7 +129,7 @@ describe("crawl grant shared across instances (Upstash)", () => {
     }
   });
 
-  test("crawl gate fails closed on isolated memory stores without chain RPC (HIGH-2 hotfix)", async () => {
+  test("crawl gate rejects unsigned hp1 on isolated memory stores without chain RPC", async () => {
     const a = new MemoryGrantStore();
     const b = new MemoryGrantStore();
     const raw = `hp1.${CTX}`;

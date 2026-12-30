@@ -1,3 +1,5 @@
+import { isProductionEnv } from "./env";
+
 /**
  * Grant binding store: txHash -> { watchId, quota, used, expiresAt }.
  *
@@ -131,6 +133,12 @@ export class MemoryGrantStore implements GrantStore {
     this.nonces.set(k, now + ttlMs);
     if (this.nonces.size > 10000) for (const [nk, e] of this.nonces) if (e <= now) this.nonces.delete(nk);
     return true;
+  }
+
+  /** Test helper: whether a content nonce is already active (does not claim). */
+  hasActiveNonce(key: string, now = Date.now()): boolean {
+    const exp = this.nonces.get(key.toLowerCase());
+    return exp !== undefined && exp > now;
   }
 
   async hasCrawlTx(txHash: string): Promise<boolean> {
@@ -302,7 +310,7 @@ export function grantStoreFromEnv(env: Env = process.env): GrantStore | null {
   const url = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
   const token = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) return new UpstashGrantStore(url, token);
-  if (env.VERCEL_ENV === "production" && env.GRANT_STORE !== "memory") return null;
+  if (isProductionEnv(env) && env.GRANT_STORE !== "memory") return null;
   return sharedMemoryStore();
 }
 

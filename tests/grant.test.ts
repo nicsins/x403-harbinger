@@ -275,6 +275,7 @@ describe("store selection + failure", () => {
   test("env selection", () => {
     assert.equal(grantStoreFromEnv({})?.kind, "memory");
     assert.equal(grantStoreFromEnv({ VERCEL_ENV: "preview" })?.kind, "memory");
+    assert.equal(grantStoreFromEnv({ NODE_ENV: "production" })?.kind, undefined);
     assert.equal(grantStoreFromEnv({ VERCEL_ENV: "production", GRANT_STORE: "memory" })?.kind, "memory");
     assert.equal(grantStoreFromEnv({ VERCEL_ENV: "production", KV_REST_API_URL: "https://x", KV_REST_API_TOKEN: "t" })?.kind, "upstash");
     assert.equal(grantStoreFromEnv({ UPSTASH_REDIS_REST_URL: "https://x", UPSTASH_REDIS_REST_TOKEN: "t" })?.kind, "upstash");

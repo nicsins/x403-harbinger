@@ -17,6 +17,7 @@ import {
   type GrantBinding,
   type GrantStore,
 } from "@/lib/grant-store";
+import { isProductionEnv } from "./env";
 
 export const HOOK_MAX_ATTEMPTS = 5;
 export const HOOK_LOCK_MS = 20_000;
@@ -687,7 +688,7 @@ export function monitorStoreFromEnv(env: Env = process.env): MonitorStore | null
   const url = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
   const token = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) return new UpstashMonitorStore(url, token);
-  if (env.VERCEL_ENV === "production" && env.GRANT_STORE !== "memory") return null;
+  if (isProductionEnv(env) && env.GRANT_STORE !== "memory") return null;
   return sharedMonitorStore();
 }
 

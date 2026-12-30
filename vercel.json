@@ -20,7 +20,7 @@
       ]
     },
     {
-      "source": "/(api|pay|checkout|wallet|login|auth|admin)(.*)",
+      "source": "/(api|v1|pay|checkout|wallet|login|auth|admin)(.*)",
       "headers": [
         {
           "key": "X-Frame-Options",
