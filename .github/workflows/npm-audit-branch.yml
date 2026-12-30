@@ -17,7 +17,10 @@ jobs:
           node-version: "22"
       - run: npm ci
       - name: Resolved next packages
-        run: npm ls next @next/env @next/swc-linux-x64-gnu
+        run: |
+          npm ls next @next/env @next/swc-linux-x64-gnu 2>&1 || true
+          npm ls next 2>&1
+          npm ls @next/env 2>&1
       - name: npm audit (production only)
         run: |
           set +e
