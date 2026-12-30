@@ -457,7 +457,7 @@ export async function checkGrant(
         }
       }
       // One request per signed header: a captured grant header cannot be replayed.
-      const fresh = await store.claimNonce(`${tx}:${signedGrant.signature}`, HP2_NONCE_TTL_MS);
+      const fresh = await store.claimNonce(`${tx}:${signedGrant.signature}`, HP2_NONCE_TTL_MS, now);
       if (!fresh) return deny(403, "grant-replayed", { txHash: tx });
     }
     if (!existing) {

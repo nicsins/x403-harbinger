@@ -56,7 +56,7 @@ export interface GrantStore {
    */
   coverUntil(txHash: string, watchId: string, untilMs: number): Promise<RedeemResult>;
   /** Set-if-absent with TTL. true = first claim (fresh), false = already seen (replay). */
-  claimNonce(key: string, ttlMs: number): Promise<boolean>;
+  claimNonce(key: string, ttlMs: number, now?: number): Promise<boolean>;
   /** True when this tx hash was already accepted on the watch-less crawl path. */
   hasCrawlTx(txHash: string): Promise<boolean>;
   /** Remember a tx after crawl-path payment verification (SET without TTL). */

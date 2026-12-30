@@ -4,7 +4,7 @@
  * Run from repo root: npm run test:security-regression
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -50,7 +50,12 @@ try {
   git(["checkout", "--detach", BASE]);
   writeFileSync(join(root, testRel), testBody);
   const basePass = runTest(`BASE ${BASE} (expect FAIL)`);
-  git(["checkout", head]);
+  try {
+    unlinkSync(testAbs);
+  } catch {
+    /* not present on BASE */
+  }
+  git(["checkout", "-f", head]);
   const fixPass = runTest(`FIX ${head} (expect PASS)`);
 
   if (basePass) {
