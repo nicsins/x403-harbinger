@@ -6,11 +6,11 @@
  *   HARBINGER_LIVE_ORIGIN=https://www.x403-harbinger.com npm run test:examples:live
  */
 import assert from "node:assert/strict";
+import { liveGetJson } from "./live-fetch.mjs";
 
 const ORIGIN = (process.env.HARBINGER_LIVE_ORIGIN ?? "https://www.x403-harbinger.com").replace(/\/$/, "");
 const WATCH = process.env.HARBINGER_LIVE_WATCH ?? "w_btc_10_1h";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-const JSON_HEADERS = { accept: "application/json" };
 
 let failed = 0;
 const ok = (name) => console.log(`OK ${name}`);
@@ -20,9 +20,7 @@ const fail = (name, err) => {
 };
 
 async function getJson(path, headers = {}) {
-  const r = await fetch(`${ORIGIN}${path}`, { headers: { ...JSON_HEADERS, ...headers } });
-  const body = await r.json();
-  return { r, body };
+  return liveGetJson(ORIGIN, path, headers);
 }
 
 console.log(`live examples harness origin=${ORIGIN} watch=${WATCH}`);
@@ -34,10 +32,14 @@ try {
   assert.equal(disc.protocol, "x403-HARBINGER/1.0");
   assert.match(String(disc.payTo), /^0x[0-9a-fA-F]{40}$/);
   const grant = disc.grant;
-  assert.equal(grant.scheme, "hp2.1");
+  assert.equal(grant.scheme, "hp2");
+  assert.equal(grant.preferred, "hp2.1");
+  assert.deepEqual(grant.schemes, ["hp2.1", "hp2"]);
+  assert.equal(grant.hp21?.scheme, "hp2.1");
+  assert.ok(grant.transition?.hp2?.note);
   assert.equal(String(grant.usdc).toLowerCase(), USDC.toLowerCase());
   assert.match(String(disc.citation), /X403-HP-2/);
-  ok("discovery shape + hp2.1 advert + citation");
+  ok("discovery shape (scheme hp2 + additive hp2.1) + citation");
 } catch (e) {
   fail("discovery", e);
 }

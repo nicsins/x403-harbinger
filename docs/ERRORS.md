@@ -78,6 +78,6 @@ Content-Type: application/vnd.x403.harbinger+json
   "payTo": "0x…",
   "asset": "USDC",
   "network": "eip155:8453",
-  "grant": { "scheme": "hp2.1", … }
+  "grant": { "scheme": "hp2", "preferred": "hp2.1", … }
 }
 ```

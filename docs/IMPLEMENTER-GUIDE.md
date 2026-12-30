@@ -19,7 +19,7 @@ Runnable examples (quoted below):
 ORIGIN="https://www.x403-harbinger.com"
 curl -sS "$ORIGIN/.well-known/harbinger" | jq '{
   protocol, payTo, asset, network,
-  grant: .grant | {scheme, form, payTo, usdc},
+  grant: .grant | {scheme, preferred, schemes, form, payTo, usdc, hp21},
   notify
 }'
 ```

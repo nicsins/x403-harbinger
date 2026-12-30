@@ -191,6 +191,8 @@ Demo token `hp1.demo` is disabled on production unless `ALLOW_DEMO_GRANT=1`. It 
 | Telemetry | Each legacy hp2 acceptance **SHOULD** increment `harbinger:metrics:hp2_legacy_uses` and emit a structured log (`harbinger.grant.hp2_legacy`) without full signatures or secrets. |
 | Retirement | When legacy use reaches zero for a sustained window, hp2 **MAY** be deprecated in a future spec revision. |
 
+**Discovery (`grant` in `/.well-known/harbinger` and 403 challenges):** `grant.scheme` **MUST** remain `hp2` for backward compatibility. Servers **MUST** add (not replace) `grant.schemes`, `grant.preferred` (`hp2.1`), `grant.hp21` (form + signature template), and `grant.transition.hp2` (deprecation note **without** a sunset date until announced).
+
 Wire protocol version `x403-HARBINGER/1.0` is **unchanged**: hp2.1 is a grant-string extension under document **X403-HP-2**, not a new HTTP version.
 
 ```mermaid

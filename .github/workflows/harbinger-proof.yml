@@ -1,0 +1,134 @@
+name: Harbinger proof
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dropship-research-superagency-x403-docs-v1-1-3cd9
+  workflow_dispatch:
+    inputs:
+      origin:
+        description: Optional single live origin (runs live harness only against this URL)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  PROD_ORIGIN: https://www.x403-harbinger.com
+
+jobs:
+  unit-and-regression:
+    if: github.event_name == 'pull_request' || inputs.origin == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: vectors verify
+        run: node test-vectors/verify.mjs
+
+      - name: test:unit (full suite)
+        run: node --import tsx --test tests/*.test.ts
+
+      - name: test:examples
+        run: npm run test:examples
+
+      - name: test:security-regression
+        run: npm run test:security-regression
+
+  live-unpaid:
+    runs-on: ubuntu-latest
+    needs: unit-and-regression
+    if: |
+      always() && (
+        (github.event_name == 'pull_request' && needs.unit-and-regression.result == 'success') ||
+        github.event_name == 'workflow_dispatch'
+      )
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Resolve preview URL
+        id: preview
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -n "${{ inputs.origin }}" ]; then
+            echo "url=" >> "$GITHUB_OUTPUT"
+            echo "mode=single" >> "$GITHUB_OUTPUT"
+          else
+            URL=$(node scripts/ci-preview-url.mjs)
+            echo "url=$URL" >> "$GITHUB_OUTPUT"
+            echo "mode=pr" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build app
+        if: inputs.origin == ''
+        run: npm run build
+
+      - name: test:examples:live (production)
+        if: inputs.origin == '' || inputs.origin == env.PROD_ORIGIN
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: HARBINGER_LIVE_ORIGIN=${{ env.PROD_ORIGIN }} npm run test:examples:live
+
+      - name: test:examples:live (custom origin)
+        if: inputs.origin != '' && inputs.origin != env.PROD_ORIGIN
+        run: HARBINGER_LIVE_ORIGIN=${{ inputs.origin }} npm run test:examples:live
+
+      - name: test:examples:live (preview or local fallback)
+        if: inputs.origin == '' && steps.preview.outputs.mode == 'pr'
+        env:
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          set -e
+          export HARBINGER_FETCH_HEADERS=""
+          if [ -n "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then
+            export HARBINGER_FETCH_HEADERS="x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET"
+          fi
+          DIFF_PREVIEW="http://127.0.0.1:3000"
+          if [ -n "$PREVIEW_URL" ]; then
+            if HARBINGER_LIVE_ORIGIN="$PREVIEW_URL" npm run test:examples:live; then
+              DIFF_PREVIEW="$PREVIEW_URL"
+            else
+              echo "Preview unreachable or protected without bypass; using local server."
+            fi
+          fi
+          if [ "$DIFF_PREVIEW" = "http://127.0.0.1:3000" ]; then
+            PORT=3000 npm start &
+            sleep 12
+            HARBINGER_LIVE_ORIGIN=http://127.0.0.1:3000 npm run test:examples:live
+          fi
+          echo "DIFF_PREVIEW=$DIFF_PREVIEW" >> "$GITHUB_ENV"
+
+      - name: Diff preview vs prod unpaid
+        if: inputs.origin == '' && env.DIFF_PREVIEW != ''
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          if [ -n "$VERCEL_AUTOMATION_BYPASS_SECRET" ]; then
+            export HARBINGER_FETCH_HEADERS="x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET"
+          fi
+          node examples/harness-diff-unpaid.mjs "$DIFF_PREVIEW" "${{ env.PROD_ORIGIN }}"
