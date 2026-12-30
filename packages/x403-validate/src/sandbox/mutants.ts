@@ -89,7 +89,7 @@ export const MUTANTS: Mutant[] = [
     id: "payto-mismatch",
     description: "Discovery payTo differs from challenge",
     defects: { wrongPayToInDiscovery: "0x1111111111111111111111111111111111111111" },
-    targets: ["sandbox.discovery.payto-consistency", "client.grant.payto-challenge"],
+    targets: ["sandbox.discovery.payto-consistency"],
   },
   {
     id: "accept-insufficient",

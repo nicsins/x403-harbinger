@@ -104,7 +104,9 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
       },
     });
   }
-  const payTo = (defects.wrongPayToInDiscovery ?? opts.payTo ?? "0x000000000000000000000000000000000000dEaD").toLowerCase();
+  const canonicalPayTo = (opts.payTo ?? "0x000000000000000000000000000000000000dEaD").toLowerCase();
+  /** Mutant defect: wrong address advertised only in discovery, not on stream/patrol challenges. */
+  const discoveryPayTo = (defects.wrongPayToInDiscovery ?? canonicalPayTo).toLowerCase();
   const payments = opts.payments ?? new Map();
   const legacyPayTos = defects.ignoreLegacyPayTos ? [] : opts.legacyPayTos;
   const payer =
@@ -124,10 +126,10 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
     ? {
         scheme: "hp2",
         form: "hp2.<BaseTxHash>.<unixSeconds>.<eip191Signature>",
-        payTo,
+        payTo: discoveryPayTo,
         usdc: USDC_BASE,
       }
-    : sandboxGrantAdvert(payTo);
+    : sandboxGrantAdvert(discoveryPayTo);
 
   function watchById(id: string | null): SandboxWatch | null {
     return watches.find((w) => w.id === id) ?? null;
@@ -171,7 +173,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         designation: "x403-HARBINGER",
         document: "X403-HP-2",
         documentRevision: "1.1",
-        payTo,
+        payTo: discoveryPayTo,
         asset: "USDC",
         network: NETWORK,
         grant: grantAdvert,
@@ -197,7 +199,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
           clock.now(),
           store,
           payer,
-          payTo,
+          canonicalPayTo,
           false,
           defects,
         );
@@ -239,7 +241,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
             forbidden: "grant-required",
             watch: w.id,
             price: `${w.priceUsdc} USDC`,
-            payTo,
+            payTo: canonicalPayTo,
             asset: "USDC",
             grant: grantAdvert,
             ...(defects.omitChallengeDelivery ? {} : { delivery: ["sse"] }),
@@ -257,12 +259,17 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         clock.now(),
         store,
         payer,
-        payTo,
+        canonicalPayTo,
         false,
         defects,
       );
       if (!g.ok) {
-        return json({ forbidden: g.reason, payTo, asset: "USDC" }, g.status, { [HEADERS.forbidden]: g.reason }, true);
+        return json(
+          { forbidden: g.reason, payTo: canonicalPayTo, asset: "USDC" },
+          g.status,
+          { [HEADERS.forbidden]: g.reason },
+          true,
+        );
       }
 
       const renew = req.headers.get(HEADERS.renew) === "1";
@@ -366,12 +373,16 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         clock.now(),
         store,
         payer,
-        payTo,
+        canonicalPayTo,
         !defects.patrolSkipsConsume,
         defects,
       );
       if (!g.ok) {
-        return json({ forbidden: g.reason, payTo, asset: "USDC" }, g.status, { [HEADERS.forbidden]: g.reason });
+        return json(
+          { forbidden: g.reason, payTo: canonicalPayTo, asset: "USDC" },
+          g.status,
+          { [HEADERS.forbidden]: g.reason },
+        );
       }
       return json({ status: "patrolled", consumed: !defects.patrolSkipsConsume, watchId: watch!.id }, 200, {
         [HEADERS.receipt]: `patrol.${watch!.id}`,
@@ -401,7 +412,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         clock.now(),
         store,
         payer,
-        payTo,
+        canonicalPayTo,
         false,
         defects,
       );
@@ -442,7 +453,7 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
         clock.now(),
         store,
         payer,
-        payTo,
+        canonicalPayTo,
         false,
         defects,
       );
@@ -489,10 +500,10 @@ export async function startSandbox(opts: SandboxOptions = {}): Promise<SandboxHa
     clock,
     server,
     watches,
-    payTo,
+    payTo: canonicalPayTo,
     defects,
     registerPayment(tx, payerAddr, priceUsdc) {
-      payments.set(tx.toLowerCase(), mockPaymentForWatch(tx, payerAddr, payTo, priceUsdc));
+      payments.set(tx.toLowerCase(), mockPaymentForWatch(tx, payerAddr, canonicalPayTo, priceUsdc));
     },
     getBinding: (txHash) => store.get(txHash),
     close: () => new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))),

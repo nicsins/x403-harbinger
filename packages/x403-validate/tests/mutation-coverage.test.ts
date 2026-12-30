@@ -82,18 +82,6 @@ describe("mutation self-test", () => {
             if (r.id === "client.grant.signing-route" && r.status === "fail") killed = true;
           }
         }
-        if (m.id === "payto-mismatch") {
-          for (const r of gradeGrantHeader({
-            grant: signHp2Offline(keys.privateKey, tx, "/v1/stream", Math.floor(Date.now() / 1000)),
-            requestRoute: "/v1/stream",
-            discoveryPayTo: "0x1111111111111111111111111111111111111111",
-            challengePayTo: "0x2222222222222222222222222222222222222222",
-            nowMs: Date.now(),
-            seenNonceKeys: new Set(),
-          })) {
-            if (r.id === "client.grant.payto-challenge" && r.status === "fail") killed = true;
-          }
-        }
       }
 
       if (!killed) survivors.push(m.id);
