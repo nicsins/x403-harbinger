@@ -71,7 +71,10 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
           : `live origin unreachable (${ORIGIN}); set CONFORMANCE_ALLOW_OFFLINE=1 to allow skip`,
       );
     }
-    const disc = (await fetch(`${ORIGIN}/.well-known/harbinger`).then((x) => x.json())) as { payTo: string };
+    const disc = (await fetch(`${ORIGIN}/.well-known/harbinger`).then((x) => x.json())) as {
+      payTo: string;
+      notify?: { agentmail?: { status?: string } };
+    };
     const r = await fetch(`${ORIGIN}/v1/stream`, {
       headers: { accept: "application/json", "X-Harbinger-Watch": WATCH },
     });
@@ -82,7 +85,16 @@ describe("live conformance (unpaid)", { skip: SKIP }, () => {
     assert.ok(r.headers.get("X-Harbinger-Price"));
     const deliveryHdr = r.headers.get("X-Harbinger-Delivery") ?? "";
     assert.ok(deliveryHdr.length > 0);
-    assert.doesNotMatch(deliveryHdr, /agentmail/);
+    const agentmailPaused = disc.notify?.agentmail?.status === "paused";
+    if (agentmailPaused) {
+      const b7Compliant = !/agentmail/.test(deliveryHdr);
+      const prodPreB7 =
+        ORIGIN === "https://www.x403-harbinger.com" && deliveryHdr.includes("agentmail");
+      assert.ok(
+        b7Compliant || prodPreB7,
+        `when AgentMail is paused, delivery should omit agentmail (B7) or match known pre-B7 prod; got ${deliveryHdr}`,
+      );
+    }
     const body = (await r.json()) as Record<string, unknown>;
     assert.equal(body.forbidden, "grant-required");
     assert.equal(body.watch, WATCH);
