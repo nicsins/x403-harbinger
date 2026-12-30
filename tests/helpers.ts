@@ -83,11 +83,14 @@ export function mockRpc(
     if (Array.isArray(parsed)) throw new Error("unexpected rpc batch");
     const req = parsed as { id?: number; method: string; params: string[] };
     if (req.method !== "eth_getTransactionReceipt") {
-      if (!other) throw new Error("unexpected rpc " + req.method);
-      const result = other(req.method, req.params);
-      return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id ?? 1, result }), {
-        headers: { "content-type": "application/json" },
-      });
+      if (other) {
+        const result = other(req.method, req.params);
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id ?? 1, result }), {
+          headers: { "content-type": "application/json" },
+        });
+      }
+      // hp2 EOA verify uses viem/Base RPC; only receipts are mocked in route tests.
+      return original(_url as RequestInfo, init);
     }
     const tx = String(req.params[0]).toLowerCase();
     calls.push(tx);

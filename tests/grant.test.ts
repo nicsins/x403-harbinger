@@ -11,7 +11,17 @@ import {
 } from "../lib/grant";
 import { MemoryGrantStore, grantStoreFromEnv, UpstashGrantStore, type GrantStore } from "../lib/grant-store";
 import {
-  REAL_TX, MARKET_TX, FAKE_TX, OTHER_TOPIC, fixture, transferLog, synthTx, mockRpc, defaultReceipts, withEnv,
+  REAL_TX,
+  MARKET_TX,
+  FAKE_TX,
+  OTHER_TOPIC,
+  fixture,
+  transferLog,
+  synthTx,
+  mockRpc,
+  defaultReceipts,
+  mintHp2Grant,
+  withEnv,
 } from "./helpers";
 
 // Prices from the live watch book (lib/agency.ts / lib/protocol.ts).
@@ -265,7 +275,13 @@ describe("store selection + failure", () => {
       claimNonce: async () => { throw new Error("down"); },
       coverUntil: async () => { throw new Error("down"); },
     };
-    const r = await checkGrant(g(REAL_TX), W10.id, W10, { consume: true, store: broken });
+    const grant = await mintHp2Grant(REAL_TX, "/v1/stream", Math.floor(T0 / 1000));
+    const r = await checkGrant(grant, W10.id, W10, {
+      consume: true,
+      store: broken,
+      now: T0,
+      route: "/v1/stream",
+    });
     assert.equal(!r.ok && r.status, 503);
   });
 });
