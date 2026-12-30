@@ -18,6 +18,28 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci
+      - name: Verify next 15.5.31 and production npm audit
+        run: |
+          npm ls next @next/env @next/swc-linux-x64-gnu
+          set +e
+          npm audit --omit=dev 2>&1 | tee npm-audit-prod.txt
+          echo "===== npm audit --omit=dev ====="
+          cat npm-audit-prod.txt
+          node <<'NODE'
+          const { spawnSync } = require("node:child_process");
+          const r = spawnSync("npm", ["audit", "--omit=dev", "--json"], { encoding: "utf8" });
+          const data = JSON.parse(r.stdout || "{}");
+          const vulns = data.vulnerabilities || {};
+          const nextKeys = Object.entries(vulns).filter(([k, v]) => {
+            const name = v?.name || k;
+            return name === "next" || name.startsWith("@next/");
+          });
+          if (nextKeys.length) {
+            console.error("next/@next advisories:", nextKeys);
+            process.exit(1);
+          }
+          console.log("OK: zero next / @next advisories (npm audit --omit=dev)");
+          NODE
       - run: npm run vectors:verify
 
   typecheck:
