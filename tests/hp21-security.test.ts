@@ -95,7 +95,9 @@ describe("crawl grant shared across instances (Upstash)", () => {
 
   function mockUpstashFetch() {
     const orig = globalThis.fetch;
-    globalThis.fetch = (async (_url, init) => {
+    globalThis.fetch = (async (url, init) => {
+      const href = typeof url === "string" ? url : url instanceof URL ? url.href : String(url);
+      if (!href.includes("kv.example")) return orig(url, init);
       const body = JSON.parse(String(init?.body)) as string[];
       const [op, ...args] = body;
       if (op === "GET") return Response.json({ result: redis.get(args[0]!) ?? null });
