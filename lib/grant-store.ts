@@ -135,6 +135,12 @@ export class MemoryGrantStore implements GrantStore {
     return true;
   }
 
+  /** Test helper: whether a content nonce is already active (does not claim). */
+  hasActiveNonce(key: string, now = Date.now()): boolean {
+    const exp = this.nonces.get(key.toLowerCase());
+    return exp !== undefined && exp > now;
+  }
+
   async hasCrawlTx(txHash: string): Promise<boolean> {
     return this.crawlTx.has(txHash.toLowerCase());
   }

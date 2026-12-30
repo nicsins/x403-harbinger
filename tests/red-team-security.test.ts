@@ -102,10 +102,10 @@ describe("HIGH-1 ECDSA signature malleability", () => {
       assert.equal(r.ok, false);
       if (!r.ok) assert.equal(r.reason, "grant-bad-signature");
     }
-    assert.equal(await store.claimNonce(contentKey, 60_000, now), true, "content nonce unclaimed after bad wire forms");
+    assert.equal(store.hasActiveNonce(contentKey, now), false, "content nonce unclaimed after bad wire forms");
     const first = await checkGrant(raw, W10.id, W10, { consume: false, now, route: ROUTE, store });
     assert.ok(first.ok, !first.ok ? `${first.status} ${first.reason}` : "");
-    assert.equal(await store.claimNonce(contentKey, 60_000, now), false);
+    assert.equal(store.hasActiveNonce(contentKey, now), true);
     const secondCanonical = await checkGrant(raw, W10.id, W10, { consume: false, now: now + 1000, route: ROUTE, store });
     assert.equal(secondCanonical.ok, false);
     if (!secondCanonical.ok) assert.equal(secondCanonical.reason, "grant-replayed");
@@ -122,7 +122,7 @@ describe("HIGH-1 ECDSA signature malleability", () => {
     const bad = await checkGrant(garbage, W10.id, W10, { consume: false, now, route: ROUTE, store });
     assert.equal(bad.ok, false);
     if (!bad.ok) assert.equal(bad.reason, "grant-bad-signature");
-    assert.equal(await store.claimNonce(contentKey, 60_000, now), true);
+    assert.equal(store.hasActiveNonce(contentKey, now), false);
     const ok = await checkGrant(good, W10.id, W10, { consume: false, now, route: ROUTE, store });
     assert.ok(ok.ok);
   });
