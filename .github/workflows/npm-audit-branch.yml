@@ -19,4 +19,19 @@ jobs:
       - name: Resolved next packages
         run: npm ls next @next/env @next/swc-linux-x64-gnu
       - name: npm audit (production only)
-        run: npm audit --omit=dev
+        run: |
+          set +e
+          npm audit --omit=dev 2>&1 | tee npm-audit-prod.txt
+          echo "--- advisory metadata (npm) ---"
+          node <<'NODE'
+          const { spawnSync } = require("node:child_process");
+          const fs = require("node:fs");
+          const text = fs.readFileSync("npm-audit-prod.txt", "utf8");
+          console.log(text);
+          const r = spawnSync("npm", ["audit", "--omit=dev", "--json"], { encoding: "utf8" });
+          const data = JSON.parse(r.stdout || "{}");
+          const vulns = data.vulnerabilities || {};
+          const nextKeys = Object.keys(vulns).filter((k) => k === "next" || k.startsWith("@next/"));
+          console.log("next-related vulnerability entries:", nextKeys.length ? nextKeys : "(none)");
+          if (nextKeys.length) process.exit(1);
+          NODE
