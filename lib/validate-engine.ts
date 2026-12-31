@@ -18,6 +18,7 @@ import {
   vetTargetUrl,
   SsrfError,
   RUN_DEADLINE_MS,
+  REQUEST_RESPONSE_MARGIN_MS,
   type SafeFetchSessionOptions,
   type VettedTarget,
 } from "./validate-ssrf";
@@ -507,11 +508,14 @@ export async function runTraceValidation(traceInput: unknown): Promise<ValidateR
 export async function runProbeValidation(
   rawTargetUrl: string,
   sessionOpts: SafeFetchSessionOptions & { vetted?: VettedTarget; requestDeadlineAt?: number } = {},
-): Promise<{ report: ValidateReport; outboundRequests: number; targetHost: string }> {
+): Promise<{ report: ValidateReport; outboundRequests: number; targetHost: string; partialReason: "run_deadline" | "target_unreachable" | null }> {
   const { requestDeadlineAt, ...restOpts } = sessionOpts;
   const runDeadline = sessionOpts.deadlineAt ?? Date.now() + (sessionOpts.deadlineMs ?? RUN_DEADLINE_MS);
-  // The run never outlives the request that started it (R2-1).
-  const deadlineAt = requestDeadlineAt === undefined ? runDeadline : Math.min(runDeadline, requestDeadlineAt);
+  // Stop the inner run before the outer request deadline so a partial report can still be returned (R3-2).
+  const deadlineAt =
+    requestDeadlineAt === undefined
+      ? runDeadline
+      : Math.min(runDeadline, requestDeadlineAt - REQUEST_RESPONSE_MARGIN_MS);
   // Reuse the target already vetted by the route (F1/F10); otherwise vet once here.
   const vettedBase =
     sessionOpts.vetted ??
@@ -526,9 +530,25 @@ export async function runProbeValidation(
   const originHost = vettedBase.hostname.includes(":") ? "[" + vettedBase.hostname + "]" : vettedBase.hostname;
   const origin = "https://" + originHost;
 
+  // Record cut-short fetches here, because individual checks may catch and rewrite fetch errors (R3-1).
+  let partialReason: "run_deadline" | "target_unreachable" | null = null;
   const probeFetch = async (path: string, init?: RequestInit) => {
     const cleanPath = path.startsWith("/") ? path : "/" + path;
-    return session.safeFetch(origin + cleanPath, init);
+    try {
+      return await session.safeFetch(origin + cleanPath, init);
+    } catch (err) {
+      if (
+        (err instanceof SsrfError && err.code === "deadline_exceeded") ||
+        Date.now() >= deadlineAt
+      ) {
+        if (!(err instanceof SsrfError && (err.code === "rate_limited" || err.code === "rate_limit_unavailable"))) {
+          partialReason = "run_deadline";
+        }
+      } else if (err instanceof SsrfError && err.code === "target_unreachable" && partialReason === null) {
+        partialReason = "target_unreachable";
+      }
+      throw err;
+    }
   };
   (probeFetch as unknown as Record<symbol, unknown>)[SKIP_POLITE_DELAY] = true;
 
@@ -606,5 +626,6 @@ export async function runProbeValidation(
     report,
     outboundRequests: session.getRequestCount(),
     targetHost: vettedBase.hostname,
+    partialReason,
   };
 }

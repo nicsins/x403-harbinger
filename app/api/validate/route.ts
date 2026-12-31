@@ -377,7 +377,7 @@ async function handlePost(req: NextRequest, startedAt: number, deadlineAt: numbe
   let redirectLimiterDown = false;
   try {
     if (Date.now() >= deadlineAt) return requestTimedOut();
-    const { report, outboundRequests } = await runProbeValidation(targetUrl, {
+    const { report, outboundRequests, partialReason } = await runProbeValidation(targetUrl, {
       selfHosts,
       vetted: vettedTarget,
       requestDeadlineAt: deadlineAt,
@@ -396,7 +396,7 @@ async function handlePost(req: NextRequest, startedAt: number, deadlineAt: numbe
         }
       },
     });
-    if (redirectLimiterDown) return rateLimitUnavailable();
+    if (redirectLimiterDown) return limiterFailure(deadlineAt);
     if (redirectLimited) {
       const d = redirectLimited as { scope: string; retryAfterSeconds: number };
       return jsonResponse(
@@ -414,12 +414,14 @@ async function handlePost(req: NextRequest, startedAt: number, deadlineAt: numbe
           outboundRequests,
           durationMs: Date.now() - startedAt,
           rateLimitBackend: rl.backend,
+          partial: partialReason !== null,
+          ...(partialReason !== null ? { partialReason } : {}),
         },
       },
       200,
     );
   } catch (err) {
-    if (redirectLimiterDown) return rateLimitUnavailable();
+    if (redirectLimiterDown) return limiterFailure(deadlineAt);
     if (redirectLimited) {
       const d = redirectLimited as { scope: string; retryAfterSeconds: number };
       return jsonResponse(
