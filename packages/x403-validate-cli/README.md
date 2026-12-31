@@ -1,8 +1,8 @@
 # x403-validate
 
-Free command-line client for the hosted x403 validator at https://www.x403-harbinger.com/validate. Requires Node.js 18 or later and has no runtime dependencies.
+Command-line client for the hosted x403 validator at https://www.x403-harbinger.com/validate. Requires Node.js 18 or later and has no runtime dependencies.
 
-The CLI is free to use. It calls the hosted service and does not contain the validation engine. The service has rate limits (5 requests per minute and 50 per day per IP address, plus limits per probed host).
+Anyone can install and run the x403-validate CLI as published, without changing it, only to call the hosted x403 validation API. You cannot redistribute it, resell it, sublicense it, or modify it. nicsins, kwizzlesurp and Grokzilla, the sole co-owners and licensors, keep all other rights. The CLI calls the hosted service and does not contain the validation engine. The service has rate limits (5 requests per minute and 50 per day per IP address, plus limits per probed host).
 
 ## Install
 
@@ -52,4 +52,4 @@ An incomplete report still uses the exit code determined by the checks that ran,
 
 ## License
 
-Proprietary. Copyright (c) 2026 nicsins, kwizzlesurp and Grokzilla. All rights reserved. See [LICENSE](./LICENSE).
+You may install and run an unmodified copy of the x403-validate CLI solely to call the hosted x403 validation API. Redistribution, resale, sublicensing, and modification are not allowed. All other rights are reserved by nicsins, kwizzlesurp and Grokzilla as sole co-owners and licensors. Copyright (c) 2026 nicsins, kwizzlesurp and Grokzilla. See [LICENSE](./LICENSE).

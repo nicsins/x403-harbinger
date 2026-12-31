@@ -8,7 +8,7 @@ export const USER_AGENT = "x403-validate-cli/" + VERSION;
 const MAX_BYTES = 512 * 1024;
 
 export const HELP = [
-  "x403-validate " + VERSION + " - free client for the hosted x403 validator",
+  "x403-validate " + VERSION + " - client for the hosted x403 validator",
   "",
   "Usage:",
   "  x403-validate probe <https-url> [options]",

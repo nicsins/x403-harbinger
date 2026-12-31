@@ -1,7 +1,7 @@
 {
   "name": "x403-validate",
   "version": "0.1.0",
-  "description": "Thin command-line client for the free hosted x403 validator",
+  "description": "Thin command-line client for the hosted x403 validator",
   "type": "module",
   "bin": {
     "x403-validate": "./bin/x403-validate.js"
