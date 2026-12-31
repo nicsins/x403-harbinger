@@ -1,0 +1,113 @@
+{
+  "target": "https://example-harbinger.test",
+  "entries": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://example-harbinger.test/.well-known/harbinger",
+        "headers": []
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          {
+            "name": "content-type",
+            "value": "application/vnd.x403.harbinger+json"
+          }
+        ],
+        "body": {
+          "protocol": "x403-HARBINGER/1.0",
+          "document": "X403-HP-2",
+          "designation": "x403-HARBINGER",
+          "network": "eip155:8453",
+          "asset": "USDC",
+          "payTo": "0xc22f9CAEBAc37fE72D5142f35f21f6696Ea9Ef69",
+          "grant": {
+            "preferred": "hp2.1",
+            "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "hp21": {
+              "scheme": "hp2.1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://example-harbinger.test/.well-known/x403.json",
+        "headers": []
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          {
+            "name": "content-type",
+            "value": "application/json"
+          },
+          {
+            "name": "link",
+            "value": "<https://example-harbinger.test/.well-known/harbinger>; rel=\"canonical\""
+          }
+        ],
+        "body": {
+          "canonical": "/.well-known/harbinger"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://example-harbinger.test/v1/stream",
+        "headers": [
+          {
+            "name": "x-harbinger-watch",
+            "value": "w_btc_10_1h"
+          }
+        ]
+      },
+      "response": {
+        "status": 403,
+        "headers": [
+          {
+            "name": "content-type",
+            "value": "application/vnd.x403.harbinger+json"
+          },
+          {
+            "name": "cache-control",
+            "value": "no-store"
+          },
+          {
+            "name": "x-harbinger-version",
+            "value": "x403-HARBINGER/1.0"
+          },
+          {
+            "name": "x-harbinger-forbidden",
+            "value": "grant-required"
+          },
+          {
+            "name": "x-harbinger-price",
+            "value": "0.02"
+          },
+          {
+            "name": "x-harbinger-delivery",
+            "value": "stream,webhook"
+          }
+        ],
+        "body": {
+          "payTo": "0xc22f9CAEBAc37fE72D5142f35f21f6696Ea9Ef69",
+          "delivery": [
+            "stream",
+            "webhook"
+          ],
+          "grant": {
+            "preferred": "hp2.1",
+            "hp21": {
+              "scheme": "hp2.1"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
