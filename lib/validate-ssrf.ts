@@ -26,6 +26,10 @@ export const REQUEST_TIMEOUT_MS = 5_000;
 export const MAX_RESPONSE_BYTES = 256 * 1024; // 256 KB (compressed & decompressed)
 export const MAX_HEADER_BYTES = 16 * 1024; // 16 KB response headers
 export const LOOP_BREAKER_HEADER = "x-x403-validate-probe";
+/** Whole-run deadline for one probe run (F1). */
+export const RUN_DEADLINE_MS = 17_000;
+/** Stop contacting a target after this many timeouts/network errors in one run (F1). */
+export const MAX_TARGET_FAILURES = 2;
 
 export const ALLOWED_REQUEST_HEADERS = new Set([
   "accept",
@@ -67,6 +71,9 @@ export const OWNED_AND_PLATFORM_DOMAINS = [
   "omega-utopia.com",
   "nicsins.com",
   "vercel.app",
+  // F4: Cloudflare Workers / Pages hosts (includes nicsins.workers.dev and team workers)
+  "workers.dev",
+  "pages.dev",
 ];
 
 export type DnsRecord = { address: string; family: 4 | 6 };
@@ -249,14 +256,10 @@ export function isBlockedIpv4Uint32(ip: number): boolean {
 export function isBlockedIpv6BigInt(v: bigint): boolean {
   if (v === 0n) return true; // ::/128
   if (v === 1n) return true; // ::1/128
-  // ::ffff:0:0/96 (IPv4-mapped IPv6) -> unwrap and check IPv4
-  if ((v >> 32n) === 0xffffn) {
-    return isBlockedIpv4Uint32(Number(v & 0xffffffffn));
-  }
-  // ::ffff:0:0:0/96 (IPv4-translated SIIT) -> unwrap and check IPv4
-  if ((v >> 32n) === 0xffff0000n) {
-    return isBlockedIpv4Uint32(Number(v & 0xffffffffn));
-  }
+  // F8: ::ffff:0:0/96 (IPv4-mapped) and ::ffff:0:0:0/96 (IPv4-translated) blocked outright,
+  // even when the embedded IPv4 is public.
+  if ((v >> 32n) === 0xffffn) return true;
+  if ((v >> 32n) === 0xffff0000n) return true;
   // ::/96 (deprecated IPv4-compatible IPv6) -> unwrap (and always block ::0.x.x.x)
   if ((v >> 32n) === 0n) {
     return true;
@@ -328,6 +331,8 @@ export type VetUrlOptions = {
   resolver?: DnsResolver;
   dnsTimeoutMs?: number;
   env?: Record<string, string | undefined>;
+  /** Absolute epoch ms after which the whole run must stop (F1). */
+  deadlineAt?: number;
 };
 
 export type VettedTarget = {
@@ -436,7 +441,12 @@ export async function vetTargetUrl(rawUrl: string, opts: VetUrlOptions = {}): Pr
   const activeResolver =
     opts.resolver ??
     (isTestOverrideAllowed(env) && testDnsLookupOverride ? testDnsLookupOverride : defaultDnsResolver);
-  const dnsTimeoutMs = opts.dnsTimeoutMs ?? DNS_TIMEOUT_MS;
+  let dnsTimeoutMs = opts.dnsTimeoutMs ?? DNS_TIMEOUT_MS;
+  if (opts.deadlineAt !== undefined) {
+    const remaining = opts.deadlineAt - Date.now();
+    if (remaining <= 0) throw new SsrfError("deadline_exceeded", "Validation run exceeded its time budget.");
+    dnsTimeoutMs = Math.min(dnsTimeoutMs, remaining);
+  }
 
   let records: DnsRecord[];
   try {
@@ -489,6 +499,8 @@ export type PinnedTransportFn = (params: {
   headers: Record<string, string>;
   timeoutMs: number;
   maxBytes: number;
+  /** Aborted when the per-request timeout or the whole-run deadline fires (F1). */
+  signal?: AbortSignal;
 }) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
 
 /** Read and optionally single-stage decompress a response stream with a hard byte cap on BOTH wire and decoded bytes. */
@@ -578,8 +590,9 @@ export function pinnedHttpsRequest(params: {
   headers: Record<string, string>;
   timeoutMs: number;
   maxBytes: number;
+  signal?: AbortSignal;
 }): Promise<{ status: number; headers: Record<string, string>; body: Buffer }> {
-  const { target, method, headers, timeoutMs, maxBytes } = params;
+  const { target, method, headers, timeoutMs, maxBytes, signal } = params;
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (err: Error | null, val?: { status: number; headers: Record<string, string>; body: Buffer }) => {
@@ -590,8 +603,15 @@ export function pinnedHttpsRequest(params: {
       else resolve(val!);
     };
 
+    if (signal?.aborted) {
+      clearTimeout(undefined);
+      reject(new SsrfError("deadline_exceeded", "Validation run exceeded its time budget."));
+      return;
+    }
+
     const req = https.request(
       {
+        signal,
         hostname: target.hostname,
         port: 443,
         path: target.url.pathname + target.url.search,
@@ -649,7 +669,11 @@ export function pinnedHttpsRequest(params: {
     });
 
     req.on("error", () => {
-      finish(new SsrfError("network_error", "Outbound request failed."));
+      finish(
+        signal?.aborted
+          ? new SsrfError("deadline_exceeded", "Validation run exceeded its time budget.")
+          : new SsrfError("network_error", "Outbound request failed."),
+      );
     });
 
     req.end();
@@ -666,7 +690,19 @@ export type SafeFetchSessionOptions = {
   resolver?: DnsResolver;
   transport?: PinnedTransportFn;
   env?: Record<string, string | undefined>;
+  /** Whole-run budget in ms (default RUN_DEADLINE_MS). */
+  deadlineMs?: number;
+  /** Absolute epoch ms deadline; overrides deadlineMs when given. */
+  deadlineAt?: number;
+  /** Result of vetting the initial target earlier in the same request; reused for hop 0 (F1/F10). */
+  initialVetted?: { rawUrl: string; target: VettedTarget };
+  /** Called with the vetted hostname of every redirect hop whose host differs from the previous hop (F3). */
+  onRedirectHost?: (hostname: string) => Promise<void>;
 };
+
+type CachedOutcome =
+  | { ok: true; status: number; headers: Record<string, string>; body: Buffer }
+  | { ok: false; error: SsrfError };
 
 export function createSafeFetchSession(opts: SafeFetchSessionOptions = {}) {
   const maxRequests = opts.maxRequests ?? MAX_OUTBOUND_REQUESTS;
@@ -674,9 +710,54 @@ export function createSafeFetchSession(opts: SafeFetchSessionOptions = {}) {
   const timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const maxBytes = opts.maxBytes ?? MAX_RESPONSE_BYTES;
   const transport = opts.transport ?? pinnedHttpsRequest;
+  const deadlineAt = opts.deadlineAt ?? Date.now() + (opts.deadlineMs ?? RUN_DEADLINE_MS);
+  const controller = new AbortController();
+  const deadlineTimer = setTimeout(() => controller.abort(), Math.max(0, deadlineAt - Date.now()));
+  deadlineTimer.unref?.();
 
   let requestCount = 0;
-  const cache = new Map<string, { status: number; headers: Record<string, string>; body: Buffer }>();
+  let failureCount = 0;
+  const cache = new Map<string, CachedOutcome>();
+  const vettedByHost = new Map<string, VettedTarget>();
+  if (opts.initialVetted) {
+    vettedByHost.set(opts.initialVetted.target.hostname, opts.initialVetted.target);
+  }
+
+  const remaining = () => deadlineAt - Date.now();
+  const deadlineError = () => new SsrfError("deadline_exceeded", "Validation run exceeded its time budget.");
+
+  function toResponse(hit: CachedOutcome): Response {
+    if (!hit.ok) throw hit.error;
+    return new Response(new Uint8Array(hit.body), { status: hit.status, headers: hit.headers });
+  }
+
+  /** Vet a hop, reusing an earlier vetting of the same hostname within this run (one DNS lookup per host). */
+  async function vetHop(url: string): Promise<VettedTarget> {
+    let parsed: URL | null = null;
+    try {
+      parsed = new URL(url.trim());
+    } catch {
+      parsed = null;
+    }
+    if (parsed && parsed.protocol === "https:" && !parsed.username && !parsed.password && (parsed.port === "" || parsed.port === "443")) {
+      const host = normalizeHostname(parsed.hostname);
+      const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+      const prev = vettedByHost.get(bare);
+      // Control characters are still rejected by the full vet path below.
+      if (prev && !/[\u0000-\u001f\u007f]/.test(url) && !/%0[ad]/i.test(url)) {
+        return { ...prev, url: parsed };
+      }
+    }
+    const vetted = await vetTargetUrl(url, {
+      selfHosts: opts.selfHosts,
+      resolver: opts.resolver,
+      dnsTimeoutMs: opts.dnsTimeoutMs,
+      env: opts.env,
+      deadlineAt,
+    });
+    vettedByHost.set(vetted.hostname, vetted);
+    return vetted;
+  }
 
   async function safeFetch(rawUrl: string, init?: RequestInit): Promise<Response> {
     const method = (init?.method ?? "GET").toUpperCase();
@@ -685,53 +766,74 @@ export function createSafeFetchSession(opts: SafeFetchSessionOptions = {}) {
     }
 
     const headers = sanitizeOutboundHeaders(init?.headers);
-    const cacheKey = method === "GET" ? method + " " + rawUrl + " " + JSON.stringify(Object.entries(headers).sort()) : null;
-    if (cacheKey && cache.has(cacheKey)) {
-      const hit = cache.get(cacheKey)!;
-      return new Response(new Uint8Array(hit.body), { status: hit.status, headers: hit.headers });
+    const cacheKey = method + " " + rawUrl + " " + JSON.stringify(Object.entries(headers).sort());
+    const cached = cache.get(cacheKey);
+    if (cached) return toResponse(cached);
+
+    if (remaining() <= 0 || controller.signal.aborted) throw deadlineError();
+    if (failureCount >= MAX_TARGET_FAILURES) {
+      throw new SsrfError("target_unreachable", "Target failed repeatedly; no further probes sent in this run.");
     }
 
-    let currentUrl = rawUrl;
-    for (let hop = 0; hop <= maxRedirects; hop++) {
-      if (requestCount >= maxRequests) {
-        throw new SsrfError("request_cap_exceeded", "Exceeded maximum outbound requests per run.");
-      }
-
-      const vetted = await vetTargetUrl(currentUrl, {
-        selfHosts: opts.selfHosts,
-        resolver: opts.resolver,
-        dnsTimeoutMs: opts.dnsTimeoutMs,
-        env: opts.env,
-      });
-
-      requestCount++;
-      const res = await transport({
-        target: vetted,
-        method,
-        headers,
-        timeoutMs,
-        maxBytes,
-      });
-
-      const isRedirect = res.status === 301 || res.status === 302 || res.status === 303 || res.status === 307 || res.status === 308;
-      if (isRedirect && res.headers["location"]) {
-        if (hop >= maxRedirects) {
-          throw new SsrfError("too_many_redirects", "Exceeded maximum redirect hops.");
+    try {
+      let currentUrl = rawUrl;
+      let prevHost: string | null = null;
+      for (let hop = 0; hop <= maxRedirects; hop++) {
+        if (requestCount >= maxRequests) {
+          throw new SsrfError("request_cap_exceeded", "Exceeded maximum outbound requests per run.");
         }
-        try {
-          currentUrl = new URL(res.headers["location"], vetted.url).toString();
-        } catch {
-          throw new SsrfError("invalid_redirect", "Invalid redirect location.");
-        }
-        continue;
-      }
+        if (remaining() <= 0) throw deadlineError();
 
-      if (cacheKey) cache.set(cacheKey, res);
-      return new Response(new Uint8Array(res.body), { status: res.status, headers: res.headers });
+        const vetted = await vetHop(currentUrl);
+        if (hop > 0 && opts.onRedirectHost && vetted.hostname !== prevHost) {
+          await opts.onRedirectHost(vetted.hostname);
+        }
+        prevHost = vetted.hostname;
+        if (remaining() <= 0) throw deadlineError();
+
+        requestCount++;
+        const res = await transport({
+          target: vetted,
+          method,
+          headers,
+          timeoutMs: Math.max(1, Math.min(timeoutMs, remaining())),
+          maxBytes,
+          signal: controller.signal,
+        });
+
+        const isRedirect = res.status === 301 || res.status === 302 || res.status === 303 || res.status === 307 || res.status === 308;
+        if (isRedirect && res.headers["location"]) {
+          if (hop >= maxRedirects) {
+            throw new SsrfError("too_many_redirects", "Exceeded maximum redirect hops.");
+          }
+          try {
+            currentUrl = new URL(res.headers["location"], vetted.url).toString();
+          } catch {
+            throw new SsrfError("invalid_redirect", "Invalid redirect location.");
+          }
+          continue;
+        }
+
+        const outcome: CachedOutcome = { ok: true, status: res.status, headers: res.headers, body: res.body };
+        cache.set(cacheKey, outcome);
+        return toResponse(outcome);
+      }
+      throw new SsrfError("too_many_redirects", "Exceeded maximum redirect hops.");
+    } catch (err) {
+      const e = err instanceof SsrfError ? err : new SsrfError("network_error", "Outbound request failed.");
+      if (e.code === "timeout" || e.code === "network_error" || e.code === "deadline_exceeded" || e.code === "dns_timeout") {
+        failureCount++;
+      }
+      // Cache failures too, so later checks for the same request do not retry a stalled target (F1).
+      if (e.code !== "target_unreachable") cache.set(cacheKey, { ok: false, error: e });
+      throw e;
     }
-
-    throw new SsrfError("too_many_redirects", "Exceeded maximum redirect hops.");
   }
 
-  return { safeFetch, getRequestCount: () => requestCount };
+  return {
+    safeFetch,
+    getRequestCount: () => requestCount,
+    getDeadlineAt: () => deadlineAt,
+    dispose: () => clearTimeout(deadlineTimer),
+  };
 }

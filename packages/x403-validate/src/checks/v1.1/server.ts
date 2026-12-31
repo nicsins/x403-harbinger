@@ -7,18 +7,20 @@ import { WIRE_PROTOCOL } from "../../version.js";
 import type { RegisteredCheck } from "../types.js";
 
 const RATE_MS = 500;
-let lastFetch = 0;
+
+/** fetchLive implementations may set this to opt out of CLI pacing (hosted sandbox, F7). */
+export const SKIP_POLITE_DELAY = Symbol.for("x403.validate.skipPoliteDelay");
 
 async function politeFetch(
   ctx: { fetchLive?: (path: string, init?: RequestInit) => Promise<Response> },
   path: string,
   init?: RequestInit,
 ) {
-  const now = Date.now();
-  const wait = Math.max(0, RATE_MS - (now - lastFetch));
-  if (wait) await new Promise((r) => setTimeout(r, wait));
-  lastFetch = Date.now();
   if (!ctx.fetchLive) throw new Error("no live fetch");
+  // Per-call delay with no shared module state, so concurrent runs never pace each other.
+  if (!(ctx.fetchLive as unknown as Record<symbol, unknown>)[SKIP_POLITE_DELAY]) {
+    await new Promise((r) => setTimeout(r, RATE_MS));
+  }
   const headers = new Headers(init?.headers);
   if (!headers.has("accept")) headers.set("accept", "application/vnd.x403.harbinger+json");
   return ctx.fetchLive(path, { ...init, headers });

@@ -4,7 +4,10 @@
  * directly from packages/x403-validate/src (with viem EIP-191 recovery for Vercel bundling).
  */
 import { recoverMessageAddress } from "viem";
-import { serverChecks } from "../packages/x403-validate/src/checks/v1.1/server";
+import {
+  serverChecks as engineServerChecks,
+  SKIP_POLITE_DELAY,
+} from "../packages/x403-validate/src/checks/v1.1/server";
 import { buildCounts, finalizeReport, type ValidateReport } from "../packages/x403-validate/src/report/canonical";
 import { canonicalRoute, hp2Message, hp21Message, parseHp2Grant, parseHp21Grant } from "./grant";
 import { TOOL_VERSION, REPORT_SCHEMA } from "../packages/x403-validate/src/version";
@@ -14,8 +17,12 @@ import {
   createSafeFetchSession,
   vetTargetUrl,
   SsrfError,
+  RUN_DEADLINE_MS,
   type SafeFetchSessionOptions,
+  type VettedTarget,
 } from "./validate-ssrf";
+
+export { RUN_DEADLINE_MS };
 
 export const SPEC_VERSION = "1.1";
 export const MAX_TRACE_BYTES = 512 * 1024; // 512 KB
@@ -66,6 +73,9 @@ const EXTRA_READONLY_SERVER_CHECKS: RegisteredCheck[] = [
   },
 ];
 
+
+const serverChecks: RegisteredCheck[] = engineServerChecks;
+
 /** Checks that require signing or sending x-harbinger-grant headers (never executed in hosted probe mode). */
 const SKIPPED_SIGNED_CHECKS: Array<{ id: string; specSection: string; level: "MUST" | "SHOULD" }> = [
   { id: "server.malformed-grant", specSection: "§5", level: "MUST" },
@@ -96,7 +106,6 @@ export class TraceInputError extends Error {
   }
 }
 
-const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export function sanitizeJsonValue(value: unknown, maxDepth = MAX_JSON_DEPTH, maxNodes = MAX_JSON_NODES): unknown {
   let nodes = 0;
@@ -156,15 +165,17 @@ type DirectGrantInput = {
   nowMs?: number;
 };
 
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function normalizeHeaderBag(raw: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   if (!raw) return out;
   if (Array.isArray(raw)) {
     for (const item of raw) {
       if (item && typeof item === "object") {
         const name = (item as Record<string, unknown>).name;
         const value = (item as Record<string, unknown>).value;
-        if (typeof name === "string" && typeof value === "string") {
+        if (typeof name === "string" && typeof value === "string" && !DANGEROUS_KEYS.has(name.toLowerCase())) {
           out[name.toLowerCase()] = value;
         }
       }
@@ -173,7 +184,7 @@ function normalizeHeaderBag(raw: unknown): Record<string, string> {
   }
   if (typeof raw === "object") {
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof v === "string" || typeof v === "number") {
+      if ((typeof v === "string" || typeof v === "number") && !DANGEROUS_KEYS.has(k.toLowerCase())) {
         out[k.toLowerCase()] = String(v);
       }
     }
@@ -401,6 +412,7 @@ export async function runTraceValidation(traceInput: unknown): Promise<ValidateR
     clock: () => Date.now(),
     fetchLive: fetchOffline,
   };
+  (fetchOffline as unknown as Record<symbol, unknown>)[SKIP_POLITE_DELAY] = true;
 
   const checks: CheckResult[] = [];
   for (const c of ACTIVE_READONLY_CHECKS) {
@@ -494,26 +506,40 @@ export async function runTraceValidation(traceInput: unknown): Promise<ValidateR
 /** Run SSRF-guarded, unpaid, unsigned read-only probe against a target HTTPS endpoint. */
 export async function runProbeValidation(
   rawTargetUrl: string,
-  sessionOpts: SafeFetchSessionOptions = {},
+  sessionOpts: SafeFetchSessionOptions & { vetted?: VettedTarget } = {},
 ): Promise<{ report: ValidateReport; outboundRequests: number; targetHost: string }> {
-  const vettedBase = await vetTargetUrl(rawTargetUrl, {
-    selfHosts: sessionOpts.selfHosts,
-    resolver: sessionOpts.resolver,
-    dnsTimeoutMs: sessionOpts.dnsTimeoutMs,
-    env: sessionOpts.env,
-  });
-  const origin = "https://" + vettedBase.hostname;
+  const deadlineAt = sessionOpts.deadlineAt ?? Date.now() + (sessionOpts.deadlineMs ?? RUN_DEADLINE_MS);
+  // Reuse the target already vetted by the route (F1/F10); otherwise vet once here.
+  const vettedBase =
+    sessionOpts.vetted ??
+    (await vetTargetUrl(rawTargetUrl, {
+      selfHosts: sessionOpts.selfHosts,
+      resolver: sessionOpts.resolver,
+      dnsTimeoutMs: sessionOpts.dnsTimeoutMs,
+      env: sessionOpts.env,
+      deadlineAt,
+    }));
+  // F5: bracket IPv6 literals.
+  const originHost = vettedBase.hostname.includes(":") ? "[" + vettedBase.hostname + "]" : vettedBase.hostname;
+  const origin = "https://" + originHost;
 
-  const session = createSafeFetchSession(sessionOpts);
+  const probeFetch = async (path: string, init?: RequestInit) => {
+    const cleanPath = path.startsWith("/") ? path : "/" + path;
+    return session.safeFetch(origin + cleanPath, init);
+  };
+  (probeFetch as unknown as Record<symbol, unknown>)[SKIP_POLITE_DELAY] = true;
+
+  const session = createSafeFetchSession({
+    ...sessionOpts,
+    deadlineAt,
+    initialVetted: { rawUrl: rawTargetUrl, target: vettedBase },
+  });
   const ctx: CheckContext = {
     specVersion: SPEC_VERSION,
     mode: "server",
     target: origin,
     clock: () => Date.now(),
-    fetchLive: async (path, init) => {
-      const cleanPath = path.startsWith("/") ? path : "/" + path;
-      return session.safeFetch(origin + cleanPath, init);
-    },
+    fetchLive: probeFetch,
   };
 
   const checks: CheckResult[] = [];
@@ -522,6 +548,8 @@ export async function runProbeValidation(
       const r = await c.run(ctx);
       checks.push(r);
     } catch (err) {
+      // F3: redirect-hop rate-limit decisions propagate to the route (429/503).
+      if (err instanceof SsrfError && (err.code === "rate_limited" || err.code === "rate_limit_unavailable")) throw err;
       if (err instanceof SsrfError) {
         checks.push({
           id: c.id,
@@ -570,6 +598,7 @@ export async function runProbeValidation(
     counts: buildCounts(checks),
   });
 
+  session.dispose();
   return {
     report,
     outboundRequests: session.getRequestCount(),

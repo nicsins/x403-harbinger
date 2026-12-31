@@ -18,6 +18,14 @@ import {
   vetTargetUrl,
 } from "@/lib/validate-ssrf";
 
+function rateLimitUnavailable(): NextResponse {
+  return jsonResponse(
+    { error: "rate_limit_unavailable", message: "Rate limiter temporarily unavailable. Please retry later." },
+    503,
+    { "retry-after": "5" },
+  );
+}
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 25;
@@ -31,6 +39,15 @@ function jsonResponse(body: unknown, status: number, extraHeaders?: Record<strin
       ...(extraHeaders ?? {}),
     },
   });
+}
+
+/** F6: reject invalid UTF-8 instead of silently substituting U+FFFD. */
+function decodeUtf8Strict(buf: Buffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    throw new TraceInputError("invalid_utf8", "Request body must be valid UTF-8.");
+  }
 }
 
 /** Read request body as UTF-8 with hard byte cap on BOTH wire and decompressed bytes (handles chunked bodies). */
@@ -74,7 +91,7 @@ async function readBoundedRequestText(req: NextRequest, maxBytes: number): Promi
 
   const wireBuf = Buffer.concat(chunks, total);
   if (enc === "" || enc === "identity") {
-    return wireBuf.toString("utf8");
+    return decodeUtf8Strict(wireBuf);
   }
 
   try {
@@ -89,7 +106,7 @@ async function readBoundedRequestText(req: NextRequest, maxBytes: number): Promi
     if (decoded.byteLength > maxBytes) {
       throw new TraceInputError("payload_too_large", "Decompressed request body exceeds 512 KB limit.");
     }
-    return decoded.toString("utf8");
+    return decodeUtf8Strict(decoded);
   } catch (err) {
     if (err instanceof TraceInputError) throw err;
     throw new TraceInputError("payload_too_large", "Compressed request body could not be decoded within 512 KB limit.");
@@ -145,7 +162,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     rawText = await readBoundedRequestText(req, MAX_TRACE_BYTES);
   } catch (err) {
     if (err instanceof TraceInputError) {
-      const status = err.code === "payload_too_large" ? 413 : 415;
+      const status = err.code === "payload_too_large" ? 413 : err.code === "invalid_utf8" ? 400 : 415;
       return jsonResponse({ error: err.code, message: err.message }, status);
     }
     return jsonResponse({ error: "bad_request", message: "Could not read request body." }, 400);
@@ -192,7 +209,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const clientIp = extractClientIp(req.headers);
 
   if (rawMode === "trace") {
-    const rl = await limiter.check({ clientIp });
+    let rl;
+    try {
+      rl = await limiter.check({ clientIp });
+    } catch {
+      return rateLimitUnavailable();
+    }
     if (!rl.allowed) {
       return jsonResponse(
         {
@@ -251,7 +273,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   ].filter(Boolean);
 
   // Enforce IP rate limit BEFORE DNS resolution so invalid/NXDOMAIN probes cannot spam DNS
-  const ipRl = await limiter.check({ clientIp });
+  let ipRl;
+  try {
+    ipRl = await limiter.check({ clientIp });
+  } catch {
+    return rateLimitUnavailable();
+  }
   if (!ipRl.allowed) {
     return jsonResponse(
       {
@@ -266,8 +293,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   let vettedHost: string;
+  let vettedTarget;
   try {
     const vetted = await vetTargetUrl(targetUrl, { selfHosts });
+    vettedTarget = vetted;
     vettedHost = vetted.hostname;
   } catch (err) {
     if (err instanceof SsrfError) {
@@ -276,7 +305,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return jsonResponse({ error: "invalid_url", message: "Target URL is not allowed." }, 400);
   }
 
-  const rl = await limiter.checkTargetHostOnly({ targetHost: vettedHost });
+  let rl;
+  try {
+    rl = await limiter.checkTargetHostOnly({ targetHost: vettedHost });
+  } catch {
+    return rateLimitUnavailable();
+  }
   if (!rl.allowed) {
     return jsonResponse(
       {
@@ -290,8 +324,36 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  let redirectLimited: { scope: string; retryAfterSeconds: number } | null = null;
+  let redirectLimiterDown = false;
   try {
-    const { report, outboundRequests } = await runProbeValidation(targetUrl, { selfHosts });
+    const { report, outboundRequests } = await runProbeValidation(targetUrl, {
+      selfHosts,
+      vetted: vettedTarget,
+      // F3: apply the per-target-host cap to every redirect hop that changes host.
+      onRedirectHost: async (hostname: string) => {
+        let d;
+        try {
+          d = await limiter.checkTargetHostOnly({ targetHost: hostname });
+        } catch {
+          redirectLimiterDown = true;
+          throw new SsrfError("rate_limit_unavailable", "Rate limiter temporarily unavailable.");
+        }
+        if (!d.allowed) {
+          redirectLimited = { scope: d.scope, retryAfterSeconds: d.retryAfterSeconds };
+          throw new SsrfError("rate_limited", "Target host rate limit exceeded.");
+        }
+      },
+    });
+    if (redirectLimiterDown) return rateLimitUnavailable();
+    if (redirectLimited) {
+      const d = redirectLimited as { scope: string; retryAfterSeconds: number };
+      return jsonResponse(
+        { error: "rate_limited", scope: d.scope, retryAfterSeconds: d.retryAfterSeconds, message: "Target host rate limit exceeded. Please retry later." },
+        429,
+        { "retry-after": String(d.retryAfterSeconds) },
+      );
+    }
     return jsonResponse(
       {
         ok: true,
@@ -306,6 +368,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       200,
     );
   } catch (err) {
+    if (redirectLimiterDown) return rateLimitUnavailable();
+    if (redirectLimited) {
+      const d = redirectLimited as { scope: string; retryAfterSeconds: number };
+      return jsonResponse(
+        { error: "rate_limited", scope: d.scope, retryAfterSeconds: d.retryAfterSeconds, message: "Target host rate limit exceeded. Please retry later." },
+        429,
+        { "retry-after": String(d.retryAfterSeconds) },
+      );
+    }
     if (err instanceof SsrfError) {
       return jsonResponse({ error: err.code, message: err.message }, 400);
     }
