@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { isCelebratoryReport } from "@/lib/validate-ui";
+import { PandaMascot, MusicToggle } from "./polish";
 
 type CheckStatus = "pass" | "fail" | "skip" | "n/a";
 type SpecLevel = "MUST" | "SHOULD" | "MAY";
@@ -127,7 +129,7 @@ function pillClass(status: CheckStatus): string {
   return "pill";
 }
 
-export function ValidateSandbox({ probeEnabled }: { probeEnabled: boolean }) {
+export function ValidateSandbox({ probeEnabled, musicSrc = null }: { probeEnabled: boolean; musicSrc?: string | null }) {
   const [mode, setMode] = useState<"trace" | "probe">("trace");
   const [traceText, setTraceText] = useState("");
   const [endpointUrl, setEndpointUrl] = useState("");
@@ -136,12 +138,14 @@ export function ValidateSandbox({ probeEnabled }: { probeEnabled: boolean }) {
   const [result, setResult] = useState<ApiSuccess | null>(null);
   const [copied, setCopied] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
+  const [celebrate, setCelebrate] = useState(0);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setResult(null);
     setCopied(false);
+    setCelebrate(0);
 
     if (mode === "probe" && !probeEnabled) {
       setError("Endpoint probing is currently disabled (coming soon). Use Trace mode for offline validation.");
@@ -174,7 +178,9 @@ export function ValidateSandbox({ probeEnabled }: { probeEnabled: boolean }) {
         setError(typeof data?.message === "string" ? data.message : "Validation request failed.");
         return;
       }
-      setResult(data as ApiSuccess);
+      const next = data as ApiSuccess;
+      setResult(next);
+      if (isCelebratoryReport(next)) setCelebrate((n) => n + 1);
     } catch {
       setError("Network error while calling /api/validate.");
     } finally {
@@ -195,13 +201,28 @@ export function ValidateSandbox({ probeEnabled }: { probeEnabled: boolean }) {
 
   return (
     <>
-      <header>
-        <p className="tape">X403-VALIDATE · FREE SANDBOX · NO PAYWALL</p>
-        <h1 className="display">Validate an x403 Harbinger implementation</h1>
-        <p className="muted">
-          Grade MUST and SHOULD conformance rules against the x403 Harbinger v1.1 spec using the hosted
-          x403-validate engine. Free to use, no account, no 402/403 paywall.
-        </p>
+      <header className="vp-hero">
+        <div className="vp-hero-inner">
+          <div className="vp-hero-copy">
+            <div className="vp-hero-top">
+              <p className="tape">X403-VALIDATE · FREE SANDBOX · NO PAYWALL</p>
+              <MusicToggle src={musicSrc} />
+            </div>
+            <h1 className="display">Validate an x403 Harbinger implementation</h1>
+            <p className="muted">
+              Grade MUST and SHOULD conformance rules against the x403 Harbinger v1.1 spec using the hosted
+              x403-validate engine. Free to use, no account, no 402/403 paywall.
+            </p>
+            {celebrate > 0 && result && isCelebratoryReport(result) && (
+              <p className="vp-pass-note" role="status">
+                Nice! This report has no MUST failures.
+              </p>
+            )}
+          </div>
+          <div className="vp-hero-side">
+            <PandaMascot celebrate={celebrate} />
+          </div>
+        </div>
       </header>
 
       <section className="panel" aria-label="What this tool sends and stores">
