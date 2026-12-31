@@ -234,10 +234,21 @@ export function ValidateSandbox({ probeEnabled, musicSrc = null }: { probeEnable
             only (max 512 KB), never evaluated or executed.
           </li>
           <li className="item">
-            <strong>Probe mode ({probeEnabled ? "enabled" : "coming soon"}):</strong> once enabled, sends{" "}
-            <strong>only unpaid, read-only HTTPS requests</strong> (discovery and unsigned challenge) with{" "}
-            <strong>no wallet, no signatures, no grants, and none of your headers</strong>, and{" "}
-            <strong>stores nothing</strong>.
+            {probeEnabled ? (
+              <>
+                <strong>Probe mode (live now):</strong> fetches the target's discovery documents and unsigned x403
+                challenge over HTTPS, using <strong>unpaid, read-only requests</strong>. It sends{" "}
+                <strong>no wallet, signatures, grants, or any of your headers</strong>. Your input and the report are
+                not saved; only temporary rate-limit counters are kept. A probe run stops after 12 seconds, and the
+                whole request ends within 20 seconds. Private, loopback, link-local, and cloud metadata addresses are
+                blocked, as is this tool's own host.
+              </>
+            ) : (
+              <>
+                <strong>Probe mode (disabled):</strong> live endpoint probing is currently turned off and sends no
+                requests. Use Trace mode for offline validation.
+              </>
+            )}
           </li>
         </ul>
       </section>

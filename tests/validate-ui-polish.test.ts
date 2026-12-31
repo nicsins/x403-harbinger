@@ -34,3 +34,48 @@ test("celebration only for complete reports with zero MUST fails and a MUST pass
   assert.equal(isCelebratoryReport(mk(0, 0)), false);
   assert.equal(isCelebratoryReport(null), false);
 });
+
+import React, { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ValidateSandbox } from "../app/validate/sandbox";
+import { REQUEST_DEADLINE_MS, RUN_DEADLINE_MS } from "../lib/validate-ssrf";
+
+function renderPage(probeEnabled: boolean): string {
+  const g = globalThis as unknown as { React?: typeof React };
+  const previousReact = g.React;
+  g.React = React;
+  try {
+    return renderToStaticMarkup(createElement(ValidateSandbox, { probeEnabled }));
+  } finally {
+    if (previousReact === undefined) delete g.React;
+    else g.React = previousReact;
+  }
+}
+
+function disclosure(html: string): string {
+  const m = html.match(/<section[^>]*aria-label="What this tool sends and stores"[^>]*>([\s\S]*?)<\/section>/);
+  assert.ok(m, "disclosure section is rendered");
+  return m[1].replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+}
+
+test("enabled probe disclosure describes live behavior without stale copy", () => {
+  const html = renderPage(true);
+  const text = disclosure(html);
+  for (const content of [html, text]) {
+    assert.doesNotMatch(content, /coming soon|once enabled/i);
+  }
+  assert.match(text, /Probe mode \(live now\):/);
+  assert.match(text, /discovery documents and unsigned x403 challenge over HTTPS/);
+  assert.match(text, /unpaid, read-only requests/);
+  assert.match(text, /no wallet, signatures, grants, or any of your headers/);
+  assert.match(text, /Your input and the report are not saved; only temporary rate-limit counters are kept/);
+  assert.ok(text.includes(`A probe run stops after ${RUN_DEADLINE_MS / 1000} seconds`));
+  assert.ok(text.includes(`whole request ends within ${REQUEST_DEADLINE_MS / 1000} seconds`));
+  assert.match(text, /Private, loopback, link-local, and cloud metadata addresses are blocked, as is this tool's own host/);
+});
+
+test("disabled probe disclosure says probing is off", () => {
+  const text = disclosure(renderPage(false));
+  assert.match(text, /Probe mode \(disabled\): live endpoint probing is currently turned off and sends no requests/);
+  assert.doesNotMatch(text, /coming soon|once enabled|Probe mode \(live now\)/i);
+});
