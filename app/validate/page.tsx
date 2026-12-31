@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { isValidateProbeEnabled } from "@/lib/validate-engine";
+import { resolveValidateMusicSrc } from "@/lib/validate-music";
 import { ValidateSandbox } from "./sandbox";
+import "./polish.css";
 
 export const dynamic = "force-dynamic";
 
@@ -12,5 +14,6 @@ export const metadata: Metadata = {
 
 export default function ValidatePage() {
   const probeEnabled = isValidateProbeEnabled();
-  return <ValidateSandbox probeEnabled={probeEnabled} />;
+  const musicSrc = resolveValidateMusicSrc();
+  return <ValidateSandbox probeEnabled={probeEnabled} musicSrc={musicSrc} />;
 }

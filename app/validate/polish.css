@@ -1,0 +1,152 @@
+/* /validate UI polish. Decorative only and kept inside the page header, never over the results.
+   Mascot and shimmer come from Prism (/workspace/prism-validate: panda.css, shimmer.css, PALETTE.md). */
+
+.vp-hero {
+  position: relative;
+  isolation: isolate;
+  border-radius: 18px;
+  background: var(--surface);
+}
+/* Soft rainbow border ring (mask keeps the gradient on the 2px edge only). */
+.vp-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    #E9A8B4 0.00deg,
+    #ECC39F 51.43deg,
+    #E3D9A4 102.86deg,
+    #ADD8B5 154.29deg,
+    #9ED6DE 205.71deg,
+    #ADBBEB 257.14deg,
+    #D0B0E5 308.57deg,
+    #E9A8B4 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: prism-shimmer 8s ease-in-out infinite;
+}
+@keyframes prism-shimmer {
+  0%, 100% { filter: hue-rotate(0deg); }
+  50% { filter: hue-rotate(35deg); }
+}
+@media (forced-colors: active) {
+  .vp-hero { outline: 2px solid CanvasText; outline-offset: -2px; }
+  .vp-hero::before { display: none; }
+}
+
+.vp-hero-inner {
+  position: relative;
+  border-radius: 16px;
+  padding: 22px;
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  justify-content: space-between;
+}
+.vp-hero-copy { min-width: 0; flex: 1 1 auto; }
+.vp-hero-side { display: flex; align-items: flex-end; flex: 0 0 auto; }
+.vp-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.vp-hero-top .tape { margin: 0; }
+
+/* Music toggle */
+.vp-music {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid #4a4a52;
+  background: var(--raised);
+  color: var(--fg);
+  padding: 0;
+}
+.vp-music[aria-pressed="true"] { border-color: #ADBBEB; color: #d9ddff; }
+.vp-music:hover { background: #26262b; }
+.vp-music:focus-visible { outline: 2px solid #9ED6DE; outline-offset: 2px; }
+
+.vp-pass-note { margin: 10px 0 0; font-size: 14px; color: #ADD8B5; }
+
+/* Prism panda mascot */
+.prism-panda {
+  --prism-size: 96px;
+  display: inline-block;
+  flex: none;
+  width: var(--prism-size);
+  height: var(--prism-size);
+  vertical-align: middle;
+  background-repeat: no-repeat;
+  background-position: 0% 0%;
+  background-image: url("/validate-art/panda-idle.sheet.png");
+  background-size: 800% 100%;
+  animation: prism-panda-idle 2910ms infinite;
+  pointer-events: none;
+  user-select: none;
+}
+.prism-panda.is-celebrating {
+  background-image: url("/validate-art/panda-celebrate.sheet.png");
+  background-size: 1000% 100%;
+  background-position: 100% 0%;
+  animation: prism-panda-celebrate 1000ms 1 forwards;
+}
+@media (min-resolution: 1.5dppx) {
+  .prism-panda { background-image: url("/validate-art/panda-idle@2x.sheet.png"); }
+  .prism-panda.is-celebrating { background-image: url("/validate-art/panda-celebrate@2x.sheet.png"); }
+}
+@supports (background-image: image-set(url("/validate-art/panda-idle.sheet.webp") 1x type("image/webp"))) {
+  .prism-panda {
+    background-image: image-set(
+      url("/validate-art/panda-idle.sheet.webp") 1x type("image/webp"),
+      url("/validate-art/panda-idle@2x.sheet.webp") 2x type("image/webp")
+    );
+  }
+  .prism-panda.is-celebrating {
+    background-image: image-set(
+      url("/validate-art/panda-celebrate.sheet.webp") 1x type("image/webp"),
+      url("/validate-art/panda-celebrate@2x.sheet.webp") 2x type("image/webp")
+    );
+  }
+}
+@keyframes prism-panda-idle {
+  0.0000% { background-position: 0.0000% 0%; animation-timing-function: steps(1, end); }
+  15.4639% { background-position: 14.2857% 0%; animation-timing-function: steps(1, end); }
+  30.9278% { background-position: 28.5714% 0%; animation-timing-function: steps(1, end); }
+  46.3918% { background-position: 42.8571% 0%; animation-timing-function: steps(1, end); }
+  61.8557% { background-position: 57.1429% 0%; animation-timing-function: steps(1, end); }
+  64.2612% { background-position: 71.4286% 0%; animation-timing-function: steps(1, end); }
+  69.0722% { background-position: 85.7143% 0%; animation-timing-function: steps(1, end); }
+  84.5361% { background-position: 100.0000% 0%; animation-timing-function: steps(1, end); }
+  100% { background-position: 100% 0%; }
+}
+@keyframes prism-panda-celebrate {
+  0% { background-position: 0% 0%; animation-timing-function: steps(9, end); }
+  90%, 100% { background-position: 100% 0%; }
+}
+
+@media (max-width: 640px) {
+  .vp-hero-inner { padding: 18px; gap: 12px; }
+  .prism-panda { --prism-size: 80px; }
+}
+@media (max-width: 420px) {
+  .vp-hero-inner { padding: 16px; }
+  .prism-panda { --prism-size: 72px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vp-hero::before { animation: none; filter: none; }
+  .prism-panda { animation: none; background-position: 0% 0%; }
+  .prism-panda.is-celebrating { animation: none; background-position: 44.4444% 0%; }
+}
