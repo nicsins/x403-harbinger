@@ -12,7 +12,7 @@
  * - In-memory fallback when Redis env vars are unset (process-local; dev/preview/tests)
  */
 import net from "node:net";
-import { normalizeHostname, parseIpv6ToBigInt } from "./validate-ssrf";
+import { normalizeHostname, parseIpv6ToBigInt, SsrfError } from "./validate-ssrf";
 
 export type RateLimitLimits = {
   ipPerMinute: number;
@@ -118,9 +118,36 @@ export class UpstashCounterBackend implements CounterBackend {
   constructor(
     private readonly url: string,
     private readonly token: string,
+    private readonly deadlineAt?: number,
   ) {}
 
   async increment(key: string, windowMs: number, nowMs: number): Promise<{ count: number; resetAtMs: number }> {
+    let timeoutMs = UPSTASH_TIMEOUT_MS;
+    if (this.deadlineAt !== undefined) {
+      const remaining = Math.floor(this.deadlineAt - Date.now());
+      if (remaining <= 0) throw new SsrfError("deadline_exceeded", "Validation request exceeded its time budget.");
+      timeoutMs = Math.min(UPSTASH_TIMEOUT_MS, remaining);
+    }
+    const signal = AbortSignal.timeout(timeoutMs);
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => {
+        if (this.deadlineAt !== undefined && Date.now() >= this.deadlineAt) {
+          reject(new SsrfError("deadline_exceeded", "Validation request exceeded its time budget."));
+        } else {
+          reject(new Error("upstash rate limit timeout"));
+        }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([this.request(key, windowMs, nowMs, signal), aborted]);
+    } finally {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  private async request(key: string, windowMs: number, nowMs: number, signal: AbortSignal): Promise<{ count: number; resetAtMs: number }> {
     const res = await fetch(this.url.replace(/\/$/, ""), {
       method: "POST",
       headers: {
@@ -129,7 +156,7 @@ export class UpstashCounterBackend implements CounterBackend {
       },
       body: JSON.stringify(["EVAL", INCR_EXPIRE_LUA, 1, key, String(windowMs)]),
       cache: "no-store",
-      signal: AbortSignal.timeout(UPSTASH_TIMEOUT_MS),
+      signal,
     });
     if (!res.ok) throw new Error("upstash rate limit HTTP " + res.status);
     const body = (await res.json()) as { result?: [number, number]; error?: string };
@@ -139,6 +166,22 @@ export class UpstashCounterBackend implements CounterBackend {
     const count = Number(body.result[0]);
     const ttlMs = Math.max(1000, Number(body.result[1]));
     return { count, resetAtMs: nowMs + ttlMs };
+  }
+}
+
+class DeadlineCounterBackend implements CounterBackend {
+  readonly kind: "upstash" | "memory";
+  constructor(
+    private readonly inner: CounterBackend,
+    private readonly deadlineAt: number,
+  ) {
+    this.kind = inner.kind;
+  }
+  async increment(key: string, windowMs: number, nowMs: number) {
+    if (Date.now() >= this.deadlineAt) {
+      throw new SsrfError("deadline_exceeded", "Validation request exceeded its time budget.");
+    }
+    return this.inner.increment(key, windowMs, nowMs);
   }
 }
 
@@ -238,11 +281,16 @@ function sharedMemoryBackend(): MemoryCounterBackend {
 export function createValidateRateLimiterFromEnv(
   env: Record<string, string | undefined> = process.env,
   limits: RateLimitLimits = DEFAULT_RATE_LIMITS,
+  deadlineAt?: number,
 ): ValidateRateLimiter {
   const url = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
   const token = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN;
+  let backend: CounterBackend;
   if (url && token) {
-    return new ValidateRateLimiter(new UpstashCounterBackend(url, token), limits);
+    backend = new UpstashCounterBackend(url, token, deadlineAt);
+  } else {
+    backend = sharedMemoryBackend();
   }
-  return new ValidateRateLimiter(sharedMemoryBackend(), limits);
+  if (deadlineAt !== undefined) backend = new DeadlineCounterBackend(backend, deadlineAt);
+  return new ValidateRateLimiter(backend, limits);
 }

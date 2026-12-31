@@ -506,9 +506,12 @@ export async function runTraceValidation(traceInput: unknown): Promise<ValidateR
 /** Run SSRF-guarded, unpaid, unsigned read-only probe against a target HTTPS endpoint. */
 export async function runProbeValidation(
   rawTargetUrl: string,
-  sessionOpts: SafeFetchSessionOptions & { vetted?: VettedTarget } = {},
+  sessionOpts: SafeFetchSessionOptions & { vetted?: VettedTarget; requestDeadlineAt?: number } = {},
 ): Promise<{ report: ValidateReport; outboundRequests: number; targetHost: string }> {
-  const deadlineAt = sessionOpts.deadlineAt ?? Date.now() + (sessionOpts.deadlineMs ?? RUN_DEADLINE_MS);
+  const { requestDeadlineAt, ...restOpts } = sessionOpts;
+  const runDeadline = sessionOpts.deadlineAt ?? Date.now() + (sessionOpts.deadlineMs ?? RUN_DEADLINE_MS);
+  // The run never outlives the request that started it (R2-1).
+  const deadlineAt = requestDeadlineAt === undefined ? runDeadline : Math.min(runDeadline, requestDeadlineAt);
   // Reuse the target already vetted by the route (F1/F10); otherwise vet once here.
   const vettedBase =
     sessionOpts.vetted ??
@@ -530,7 +533,7 @@ export async function runProbeValidation(
   (probeFetch as unknown as Record<symbol, unknown>)[SKIP_POLITE_DELAY] = true;
 
   const session = createSafeFetchSession({
-    ...sessionOpts,
+    ...restOpts,
     deadlineAt,
     initialVetted: { rawUrl: rawTargetUrl, target: vettedBase },
   });

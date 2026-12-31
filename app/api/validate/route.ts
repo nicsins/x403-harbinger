@@ -14,9 +14,21 @@ import {
 } from "@/lib/validate-rate-limit";
 import {
   LOOP_BREAKER_HEADER,
+  REQUEST_DEADLINE_MS,
   SsrfError,
   vetTargetUrl,
 } from "@/lib/validate-ssrf";
+
+function requestTimedOut(): NextResponse {
+  return jsonResponse(
+    { error: "deadline_exceeded", message: "Validation request exceeded its time budget. Please retry later." },
+    504,
+  );
+}
+
+function limiterFailure(deadlineAt: number): NextResponse {
+  return Date.now() >= deadlineAt ? requestTimedOut() : rateLimitUnavailable();
+}
 
 function rateLimitUnavailable(): NextResponse {
   return jsonResponse(
@@ -51,7 +63,7 @@ function decodeUtf8Strict(buf: Buffer): string {
 }
 
 /** Read request body as UTF-8 with hard byte cap on BOTH wire and decompressed bytes (handles chunked bodies). */
-async function readBoundedRequestText(req: NextRequest, maxBytes: number): Promise<string> {
+async function readBoundedRequestText(req: NextRequest, maxBytes: number, deadlineAt: number): Promise<string> {
   const declared = req.headers.get("content-length");
   if (declared !== null) {
     const n = Number(declared);
@@ -74,7 +86,27 @@ async function readBoundedRequestText(req: NextRequest, maxBytes: number): Promi
   let total = 0;
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const remaining = deadlineAt - Date.now();
+      if (remaining <= 0) {
+        void reader.cancel().catch(() => {});
+        throw new SsrfError("deadline_exceeded", "Validation request exceeded its time budget.");
+      }
+      let bodyTimer: ReturnType<typeof setTimeout> | undefined;
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await Promise.race([
+          reader.read(),
+          new Promise<never>((_, reject) => {
+            bodyTimer = setTimeout(() => {
+              void reader.cancel().catch(() => {});
+              reject(new SsrfError("deadline_exceeded", "Validation request exceeded its time budget."));
+            }, remaining);
+          }),
+        ]);
+      } finally {
+        if (bodyTimer !== undefined) clearTimeout(bodyTimer);
+      }
+      const { done, value } = chunk;
       if (done) break;
       if (value) {
         total += value.byteLength;
@@ -128,7 +160,20 @@ export async function GET(): Promise<NextResponse> {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const startedAt = Date.now();
+  // R2-1: one deadline covers body reading, every rate-limit call, DNS and the probe run.
+  const deadlineAt = startedAt + REQUEST_DEADLINE_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<NextResponse>((resolve) => {
+    timer = setTimeout(() => resolve(requestTimedOut()), Math.max(0, deadlineAt - Date.now()));
+  });
+  try {
+    return await Promise.race([handlePost(req, startedAt, deadlineAt), expired]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
+async function handlePost(req: NextRequest, startedAt: number, deadlineAt: number): Promise<NextResponse> {
   // Loop-breaker: reject any request carrying our outbound probe marker
   if (req.headers.get(LOOP_BREAKER_HEADER)) {
     return jsonResponse({ error: "loop_blocked", message: "Recursive validation probe blocked." }, 400);
@@ -159,12 +204,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   let rawText: string;
   try {
-    rawText = await readBoundedRequestText(req, MAX_TRACE_BYTES);
+    rawText = await readBoundedRequestText(req, MAX_TRACE_BYTES, deadlineAt);
   } catch (err) {
     if (err instanceof TraceInputError) {
       const status = err.code === "payload_too_large" ? 413 : err.code === "invalid_utf8" ? 400 : 415;
       return jsonResponse({ error: err.code, message: err.message }, status);
     }
+    if (err instanceof SsrfError && err.code === "deadline_exceeded") return requestTimedOut();
     return jsonResponse({ error: "bad_request", message: "Could not read request body." }, 400);
   }
 
@@ -205,7 +251,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return jsonResponse({ error: "invalid_mode", message: "Mode must be \"trace\" or \"probe\"." }, 400);
   }
 
-  const limiter = createValidateRateLimiterFromEnv();
+  const limiter = createValidateRateLimiterFromEnv(process.env, undefined, deadlineAt);
   const clientIp = extractClientIp(req.headers);
 
   if (rawMode === "trace") {
@@ -213,7 +259,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     try {
       rl = await limiter.check({ clientIp });
     } catch {
-      return rateLimitUnavailable();
+      return limiterFailure(deadlineAt);
     }
     if (!rl.allowed) {
       return jsonResponse(
@@ -277,7 +323,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     ipRl = await limiter.check({ clientIp });
   } catch {
-    return rateLimitUnavailable();
+    return limiterFailure(deadlineAt);
   }
   if (!ipRl.allowed) {
     return jsonResponse(
@@ -292,13 +338,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  if (Date.now() >= deadlineAt) return requestTimedOut();
   let vettedHost: string;
   let vettedTarget;
   try {
-    const vetted = await vetTargetUrl(targetUrl, { selfHosts });
+    if (Date.now() >= deadlineAt) return requestTimedOut();
+    const vetted = await vetTargetUrl(targetUrl, { selfHosts, deadlineAt });
     vettedTarget = vetted;
     vettedHost = vetted.hostname;
   } catch (err) {
+    if (Date.now() >= deadlineAt) return requestTimedOut();
     if (err instanceof SsrfError) {
       return jsonResponse({ error: err.code, message: err.message }, 400);
     }
@@ -309,7 +358,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     rl = await limiter.checkTargetHostOnly({ targetHost: vettedHost });
   } catch {
-    return rateLimitUnavailable();
+    return limiterFailure(deadlineAt);
   }
   if (!rl.allowed) {
     return jsonResponse(
@@ -327,9 +376,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let redirectLimited: { scope: string; retryAfterSeconds: number } | null = null;
   let redirectLimiterDown = false;
   try {
+    if (Date.now() >= deadlineAt) return requestTimedOut();
     const { report, outboundRequests } = await runProbeValidation(targetUrl, {
       selfHosts,
       vetted: vettedTarget,
+      requestDeadlineAt: deadlineAt,
       // F3: apply the per-target-host cap to every redirect hop that changes host.
       onRedirectHost: async (hostname: string) => {
         let d;
