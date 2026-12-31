@@ -1,6 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  webpack(config) {
+    config.resolve.extensionAlias = {
+      ".js": [".ts", ".tsx", ".js"],
+      ...(config.resolve.extensionAlias ?? {}),
+    };
+    return config;
+  },
   poweredByHeader: false,
   async headers() {
     return [

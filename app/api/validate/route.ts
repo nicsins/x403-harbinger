@@ -1,0 +1,314 @@
+import { NextRequest, NextResponse } from "next/server";
+import zlib from "node:zlib";
+import {
+  isValidateProbeEnabled,
+  MAX_TRACE_BYTES,
+  parseAndSanitizeJson,
+  runProbeValidation,
+  runTraceValidation,
+  TraceInputError,
+} from "@/lib/validate-engine";
+import {
+  createValidateRateLimiterFromEnv,
+  extractClientIp,
+} from "@/lib/validate-rate-limit";
+import {
+  LOOP_BREAKER_HEADER,
+  SsrfError,
+  vetTargetUrl,
+} from "@/lib/validate-ssrf";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 25;
+
+function jsonResponse(body: unknown, status: number, extraHeaders?: Record<string, string>): NextResponse {
+  return NextResponse.json(body, {
+    status,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      ...(extraHeaders ?? {}),
+    },
+  });
+}
+
+/** Read request body as UTF-8 with hard byte cap on BOTH wire and decompressed bytes (handles chunked bodies). */
+async function readBoundedRequestText(req: NextRequest, maxBytes: number): Promise<string> {
+  const declared = req.headers.get("content-length");
+  if (declared !== null) {
+    const n = Number(declared);
+    if (Number.isFinite(n) && n > maxBytes) {
+      throw new TraceInputError("payload_too_large", "Request body exceeds 512 KB limit.");
+    }
+  }
+
+  const enc = (req.headers.get("content-encoding") ?? "").trim().toLowerCase();
+  if (enc.includes(",")) {
+    throw new TraceInputError("unsupported_encoding", "Nested content-encoding is not supported.");
+  }
+  if (enc !== "" && enc !== "identity" && enc !== "gzip" && enc !== "x-gzip" && enc !== "deflate" && enc !== "br") {
+    throw new TraceInputError("unsupported_encoding", "Unsupported content-encoding.");
+  }
+
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new TraceInputError("payload_too_large", "Request body exceeds 512 KB limit.");
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const wireBuf = Buffer.concat(chunks, total);
+  if (enc === "" || enc === "identity") {
+    return wireBuf.toString("utf8");
+  }
+
+  try {
+    let decoded: Buffer;
+    if (enc === "gzip" || enc === "x-gzip") {
+      decoded = zlib.gunzipSync(wireBuf, { maxOutputLength: maxBytes });
+    } else if (enc === "deflate") {
+      decoded = zlib.inflateSync(wireBuf, { maxOutputLength: maxBytes });
+    } else {
+      decoded = zlib.brotliDecompressSync(wireBuf, { maxOutputLength: maxBytes });
+    }
+    if (decoded.byteLength > maxBytes) {
+      throw new TraceInputError("payload_too_large", "Decompressed request body exceeds 512 KB limit.");
+    }
+    return decoded.toString("utf8");
+  } catch (err) {
+    if (err instanceof TraceInputError) throw err;
+    throw new TraceInputError("payload_too_large", "Compressed request body could not be decoded within 512 KB limit.");
+  }
+}
+
+export async function GET(): Promise<NextResponse> {
+  return jsonResponse(
+    {
+      ok: true,
+      service: "x403-validate-sandbox",
+      probeEnabled: isValidateProbeEnabled(),
+      modes: isValidateProbeEnabled() ? ["trace", "probe"] : ["trace"],
+      maxTraceBytes: MAX_TRACE_BYTES,
+    },
+    200,
+  );
+}
+
+export async function POST(req: NextRequest): Promise<NextResponse> {
+  const startedAt = Date.now();
+
+  // Loop-breaker: reject any request carrying our outbound probe marker
+  if (req.headers.get(LOOP_BREAKER_HEADER)) {
+    return jsonResponse({ error: "loop_blocked", message: "Recursive validation probe blocked." }, 400);
+  }
+
+  // Require JSON content-type
+  const ct = (req.headers.get("content-type") ?? "").toLowerCase();
+  if (!ct.startsWith("application/json")) {
+    return jsonResponse({ error: "unsupported_media_type", message: "Content-Type must be application/json." }, 415);
+  }
+
+  // Check query string for duplicate/conflicting mode params (Defense #11)
+  const probeEnabled = isValidateProbeEnabled();
+  const queryModes = req.nextUrl.searchParams.getAll("mode");
+  if (!probeEnabled && queryModes.some((m) => m.trim().toLowerCase() !== "trace")) {
+    return jsonResponse(
+      {
+        error: "probe_disabled",
+        probeEnabled: false,
+        message: "Endpoint probing is currently disabled (coming soon). Use trace mode for offline validation.",
+      },
+      503,
+    );
+  }
+  if (queryModes.length > 1) {
+    return jsonResponse({ error: "invalid_request", message: "Duplicate mode parameters are not allowed." }, 400);
+  }
+
+  let rawText: string;
+  try {
+    rawText = await readBoundedRequestText(req, MAX_TRACE_BYTES);
+  } catch (err) {
+    if (err instanceof TraceInputError) {
+      const status = err.code === "payload_too_large" ? 413 : 415;
+      return jsonResponse({ error: err.code, message: err.message }, status);
+    }
+    return jsonResponse({ error: "bad_request", message: "Could not read request body." }, 400);
+  }
+
+  let body: unknown;
+  try {
+    body = parseAndSanitizeJson(rawText);
+  } catch (err) {
+    if (err instanceof TraceInputError) {
+      const status = err.code === "payload_too_large" ? 413 : 400;
+      return jsonResponse({ error: err.code, message: err.message }, status);
+    }
+    return jsonResponse({ error: "invalid_json", message: "Request body must be valid JSON." }, 400);
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return jsonResponse({ error: "invalid_request", message: "Request body must be a JSON object." }, 400);
+  }
+
+  const payload = body as Record<string, unknown>;
+  const rawMode = payload.mode;
+  const hasProbeFields = typeof payload.url === "string" || typeof payload.endpoint === "string";
+
+  // Strict feature-flag enforcement when probe is OFF (refuse any spelling or probe field)
+  if (!probeEnabled) {
+    if (rawMode !== "trace" || hasProbeFields) {
+      return jsonResponse(
+        {
+          error: "probe_disabled",
+          probeEnabled: false,
+          message: "Endpoint probing is currently disabled (coming soon). Use trace mode for offline validation.",
+        },
+        503,
+      );
+    }
+  }
+
+  if (rawMode !== "trace" && rawMode !== "probe") {
+    return jsonResponse({ error: "invalid_mode", message: "Mode must be \"trace\" or \"probe\"." }, 400);
+  }
+
+  const limiter = createValidateRateLimiterFromEnv();
+  const clientIp = extractClientIp(req.headers);
+
+  if (rawMode === "trace") {
+    const rl = await limiter.check({ clientIp });
+    if (!rl.allowed) {
+      return jsonResponse(
+        {
+          error: "rate_limited",
+          scope: rl.scope,
+          retryAfterSeconds: rl.retryAfterSeconds,
+          message: "Rate limit exceeded. Please retry later.",
+        },
+        429,
+        { "retry-after": String(rl.retryAfterSeconds) },
+      );
+    }
+
+    let traceData: unknown = payload.trace;
+    if (typeof traceData === "string") {
+      try {
+        traceData = parseAndSanitizeJson(traceData);
+      } catch (err) {
+        if (err instanceof TraceInputError) {
+          const status = err.code === "payload_too_large" ? 413 : 400;
+          return jsonResponse({ error: err.code, message: err.message }, status);
+        }
+        return jsonResponse({ error: "invalid_json", message: "Trace string must be valid JSON." }, 400);
+      }
+    }
+
+    try {
+      const report = await runTraceValidation(traceData);
+      return jsonResponse(
+        {
+          ok: true,
+          mode: "trace",
+          report,
+          meta: {
+            outboundRequests: 0,
+            durationMs: Date.now() - startedAt,
+            rateLimitBackend: rl.backend,
+          },
+        },
+        200,
+      );
+    } catch (err) {
+      if (err instanceof TraceInputError) {
+        return jsonResponse({ error: err.code, message: err.message }, 400);
+      }
+      return jsonResponse({ error: "trace_error", message: "Could not grade the supplied trace." }, 400);
+    }
+  }
+
+  // Probe mode (only reachable when VALIDATE_PROBE_ENABLED is ON)
+  const targetUrl = typeof payload.url === "string" ? payload.url : "";
+  const selfHosts = [
+    req.headers.get("host") ?? "",
+    req.headers.get("x-forwarded-host") ?? "",
+    process.env.VERCEL_URL ?? "",
+  ].filter(Boolean);
+
+  // Enforce IP rate limit BEFORE DNS resolution so invalid/NXDOMAIN probes cannot spam DNS
+  const ipRl = await limiter.check({ clientIp });
+  if (!ipRl.allowed) {
+    return jsonResponse(
+      {
+        error: "rate_limited",
+        scope: ipRl.scope,
+        retryAfterSeconds: ipRl.retryAfterSeconds,
+        message: "Rate limit exceeded. Please retry later.",
+      },
+      429,
+      { "retry-after": String(ipRl.retryAfterSeconds) },
+    );
+  }
+
+  let vettedHost: string;
+  try {
+    const vetted = await vetTargetUrl(targetUrl, { selfHosts });
+    vettedHost = vetted.hostname;
+  } catch (err) {
+    if (err instanceof SsrfError) {
+      return jsonResponse({ error: err.code, message: err.message }, 400);
+    }
+    return jsonResponse({ error: "invalid_url", message: "Target URL is not allowed." }, 400);
+  }
+
+  const rl = await limiter.checkTargetHostOnly({ targetHost: vettedHost });
+  if (!rl.allowed) {
+    return jsonResponse(
+      {
+        error: "rate_limited",
+        scope: rl.scope,
+        retryAfterSeconds: rl.retryAfterSeconds,
+        message: "Target host rate limit exceeded. Please retry later.",
+      },
+      429,
+      { "retry-after": String(rl.retryAfterSeconds) },
+    );
+  }
+
+  try {
+    const { report, outboundRequests } = await runProbeValidation(targetUrl, { selfHosts });
+    return jsonResponse(
+      {
+        ok: true,
+        mode: "probe",
+        report,
+        meta: {
+          outboundRequests,
+          durationMs: Date.now() - startedAt,
+          rateLimitBackend: rl.backend,
+        },
+      },
+      200,
+    );
+  } catch (err) {
+    if (err instanceof SsrfError) {
+      return jsonResponse({ error: err.code, message: err.message }, 400);
+    }
+    return jsonResponse({ error: "probe_failed", message: "Probe could not be completed." }, 502);
+  }
+}
