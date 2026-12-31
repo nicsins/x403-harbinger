@@ -43,8 +43,19 @@ type ApiSuccess = {
     outboundRequests: number;
     durationMs: number;
     rateLimitBackend: "upstash" | "memory";
+    partial?: boolean;
+    partialReason?: "run_deadline" | "target_unreachable";
   };
 };
+
+export function PartialReportNotice({ partial }: { partial?: boolean }) {
+  if (!partial) return null;
+  return (
+    <div className="item" role="status" style={{ marginTop: 16, borderColor: "var(--danger)", fontWeight: 600 }}>
+      Incomplete: the target was too slow, some checks did not run
+    </div>
+  );
+}
 
 const SAMPLE_TRACE = JSON.stringify(
   {
@@ -339,6 +350,8 @@ export function ValidateSandbox({ probeEnabled }: { probeEnabled: boolean }) {
               </button>
             </div>
           </div>
+
+          <PartialReportNotice partial={result.meta.partial} />
 
           <div className="grid-3 cols-4" style={{ marginTop: 16 }}>
             <div className="item stat">

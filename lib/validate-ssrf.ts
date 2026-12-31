@@ -30,6 +30,8 @@ export const LOOP_BREAKER_HEADER = "x-x403-validate-probe";
 export const RUN_DEADLINE_MS = 12_000;
 /** Total deadline for one POST /api/validate request, including rate limits and initial DNS (R2-1). */
 export const REQUEST_DEADLINE_MS = 20_000;
+/** Time reserved after the inner probe run to serialize and return a partial report (R3-2). */
+export const REQUEST_RESPONSE_MARGIN_MS = 250;
 /** Stop contacting a target after this many timeouts/network errors in one run (F1). */
 export const MAX_TARGET_FAILURES = 2;
 
