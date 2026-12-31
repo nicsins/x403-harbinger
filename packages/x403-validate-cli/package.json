@@ -1,0 +1,35 @@
+{
+  "name": "x403-validate",
+  "version": "0.1.0",
+  "description": "Thin command-line client for the free hosted x403 validator",
+  "type": "module",
+  "bin": {
+    "x403-validate": "./bin/x403-validate.js"
+  },
+  "main": "./src/cli.js",
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "nicsins, kwizzlesurp and Grokzilla",
+  "homepage": "https://www.x403-harbinger.com/validate",
+  "keywords": [
+    "x403",
+    "conformance",
+    "validator",
+    "cli"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
