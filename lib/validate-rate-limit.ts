@@ -39,6 +39,8 @@ export interface CounterBackend {
   increment(key: string, windowMs: number, nowMs: number): Promise<{ count: number; resetAtMs: number }>;
 }
 
+export const UPSTASH_TIMEOUT_MS = 2_000;
+
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
@@ -127,6 +129,7 @@ export class UpstashCounterBackend implements CounterBackend {
       },
       body: JSON.stringify(["EVAL", INCR_EXPIRE_LUA, 1, key, String(windowMs)]),
       cache: "no-store",
+      signal: AbortSignal.timeout(UPSTASH_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error("upstash rate limit HTTP " + res.status);
     const body = (await res.json()) as { result?: [number, number]; error?: string };
