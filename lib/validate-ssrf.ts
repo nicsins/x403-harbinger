@@ -26,8 +26,10 @@ export const REQUEST_TIMEOUT_MS = 5_000;
 export const MAX_RESPONSE_BYTES = 256 * 1024; // 256 KB (compressed & decompressed)
 export const MAX_HEADER_BYTES = 16 * 1024; // 16 KB response headers
 export const LOOP_BREAKER_HEADER = "x-x403-validate-probe";
-/** Whole-run deadline for one probe run (F1). */
-export const RUN_DEADLINE_MS = 17_000;
+/** Whole-run deadline for one probe run (F1, R2-1). */
+export const RUN_DEADLINE_MS = 12_000;
+/** Total deadline for one POST /api/validate request, including rate limits and initial DNS (R2-1). */
+export const REQUEST_DEADLINE_MS = 20_000;
 /** Stop contacting a target after this many timeouts/network errors in one run (F1). */
 export const MAX_TARGET_FAILURES = 2;
 
@@ -726,6 +728,21 @@ export function createSafeFetchSession(opts: SafeFetchSessionOptions = {}) {
   const remaining = () => deadlineAt - Date.now();
   const deadlineError = () => new SsrfError("deadline_exceeded", "Validation run exceeded its time budget.");
 
+  async function untilAborted<T>(promise: Promise<T>): Promise<T> {
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(deadlineError());
+      if (controller.signal.aborted) onAbort();
+      else controller.signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([promise, aborted]);
+    } finally {
+      if (onAbort) controller.signal.removeEventListener("abort", onAbort);
+      // The losing promise may reject later; Promise.race already attaches a handler to both.
+    }
+  }
+
   function toResponse(hit: CachedOutcome): Response {
     if (!hit.ok) throw hit.error;
     return new Response(new Uint8Array(hit.body), { status: hit.status, headers: hit.headers });
@@ -786,20 +803,20 @@ export function createSafeFetchSession(opts: SafeFetchSessionOptions = {}) {
 
         const vetted = await vetHop(currentUrl);
         if (hop > 0 && opts.onRedirectHost && vetted.hostname !== prevHost) {
-          await opts.onRedirectHost(vetted.hostname);
+          await untilAborted(opts.onRedirectHost(vetted.hostname));
         }
         prevHost = vetted.hostname;
         if (remaining() <= 0) throw deadlineError();
 
         requestCount++;
-        const res = await transport({
+        const res = await untilAborted(transport({
           target: vetted,
           method,
           headers,
           timeoutMs: Math.max(1, Math.min(timeoutMs, remaining())),
           maxBytes,
           signal: controller.signal,
-        });
+        }));
 
         const isRedirect = res.status === 301 || res.status === 302 || res.status === 303 || res.status === 307 || res.status === 308;
         if (isRedirect && res.headers["location"]) {
