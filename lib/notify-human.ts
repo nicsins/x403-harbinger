@@ -764,7 +764,7 @@ export async function handleNotify(request: Request, env: Env = process.env, now
 /** Preview-only view of the stub outbox, guarded by the crew preview test token. 404 in production. */
 export async function handleStubOutbox(request: Request, env: Env = process.env): Promise<Response> {
   if (isProductionEnv(env) || !notifyHumanAvailable(env)) return notFoundResponse();
-  const t = env.HARBINGER_TEST_TOKEN;
+  const t = env.NOTIFY_HUMAN_PREVIEW_READ_TOKEN || env.HARBINGER_TEST_TOKEN;
   const auth = request.headers.get("authorization") ?? "";
   if (!t || t.length < 16) return notFoundResponse();
   const a = createHash("sha256").update(auth).digest();
