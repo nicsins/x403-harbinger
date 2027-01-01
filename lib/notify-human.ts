@@ -77,7 +77,7 @@ export type StubMessage = {
 };
 
 export interface NotifyStore {
-  kind: "memory" | "upstash";
+  kind: "memory" | "upstash" | "d1";
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown, ttlSec?: number): Promise<void>;
   /** Set only if absent. Returns true when stored. */
@@ -119,6 +119,17 @@ export class MemoryNotifyStore implements NotifyStore {
   }
   async list<T>(k: string) {
     return structuredClone(this.l.get(k) ?? []) as T[];
+  }
+  async incrIfBelow(k: string, max: number, ttl: number) {
+    const e = this.live(k);
+    const n = e ? Number(e.v) : 0;
+    if (n >= max) return null;
+    this.m.set(k, { v: n + 1, exp: e ? e.exp : Date.now() + ttl * 1000 });
+    return n + 1;
+  }
+  async decr(k: string) {
+    const e = this.live(k);
+    if (e) e.v = Math.max(0, Number(e.v) - 1);
   }
 }
 
@@ -165,20 +176,91 @@ export class UpstashNotifyStore implements NotifyStore {
   }
 }
 
+
+export const D1_PREVIEW_DATABASE_ID = "1cc0e235-8c8b-425d-97df-95d36a13a49d"; // harbinger-notify-human-preview
+export const D1_PROD_DATABASE_ID = "aeae035b-5840-4291-a8bd-75d66ba2f6a7"; // harbinger-notify-human-prod
+const CF_ACCOUNT_ID = "520113217f6d43c4c91a3909ad47f29f";
+
+/**
+ * Durable store on Cloudflare D1 (Free plan), one database per environment.
+ * Tables: kv(k, v, exp) for records; log(k, v, at) for capped append lists.
+ * Accessed over the D1 REST API with NOTIFY_HUMAN_D1_TOKEN (falls back to CLOUDFLARE_API_TOKEN).
+ */
+export class D1NotifyStore implements NotifyStore {
+  kind = "d1" as const;
+  constructor(private db: string, private token: string, private account = CF_ACCOUNT_ID) {}
+  get databaseId() {
+    return this.db;
+  }
+  private async q(sql: string, params: (string | number | null)[] = []): Promise<Record<string, unknown>[]> {
+    const r = await fetch("https://api.cloudflare.com/client/v4/accounts/" + this.account + "/d1/database/" + this.db + "/query", {
+      method: "POST",
+      headers: { authorization: "Bearer " + this.token, "content-type": "application/json" },
+      body: JSON.stringify({ sql, params }),
+    });
+    const j = (await r.json().catch(() => ({}))) as { success?: boolean; result?: { results?: Record<string, unknown>[] }[] };
+    if (!r.ok || !j.success) throw new Error("notify-store-unavailable");
+    return j.result?.[0]?.results ?? [];
+  }
+  async get<T>(k: string) {
+    const rows = await this.q("SELECT v FROM kv WHERE k = ?1 AND (exp IS NULL OR exp > ?2)", [k, Date.now()]);
+    return rows.length ? (JSON.parse(String(rows[0]!.v)) as T) : null;
+  }
+  async set(k: string, v: unknown, ttl?: number) {
+    const exp = ttl ? Date.now() + ttl * 1000 : null;
+    await this.q("INSERT INTO kv (k, v, exp) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp", [k, JSON.stringify(v), exp]);
+  }
+  async setnx(k: string, v: unknown, ttl?: number) {
+    const exp = ttl ? Date.now() + ttl * 1000 : null;
+    const rows = await this.q(
+      "INSERT INTO kv (k, v, exp) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp WHERE kv.exp IS NOT NULL AND kv.exp <= ?4 RETURNING k",
+      [k, JSON.stringify(v), exp, Date.now()],
+    );
+    return rows.length > 0;
+  }
+  async push(k: string, v: unknown, cap: number) {
+    await this.q("INSERT INTO log (k, v, at) VALUES (?1, ?2, ?3)", [k, JSON.stringify(v), Date.now()]);
+    await this.q("DELETE FROM log WHERE k = ?1 AND id NOT IN (SELECT id FROM log WHERE k = ?1 ORDER BY id DESC LIMIT ?2)", [k, cap]);
+  }
+  async list<T>(k: string) {
+    const rows = await this.q("SELECT v FROM log WHERE k = ?1 ORDER BY id ASC", [k]);
+    return rows.map((r) => JSON.parse(String(r.v)) as T);
+  }
+  async incrIfBelow(k: string, max: number, ttlSec: number): Promise<number | null> {
+    const rows = await this.q(
+      "INSERT INTO kv (k, v, exp) VALUES (?1, '1', ?3) ON CONFLICT(k) DO UPDATE SET v = CAST(CAST(kv.v AS INTEGER) + 1 AS TEXT), exp = CASE WHEN kv.exp IS NOT NULL AND kv.exp <= ?4 THEN excluded.exp ELSE kv.exp END WHERE (kv.exp IS NOT NULL AND kv.exp <= ?4) OR CAST(kv.v AS INTEGER) < ?2 RETURNING v",
+      [k, max, Date.now() + ttlSec * 1000, Date.now()],
+    );
+    return rows.length ? Number(rows[0]!.v) : null;
+  }
+  async decr(k: string) {
+    await this.q("UPDATE kv SET v = CAST(MAX(CAST(v AS INTEGER) - 1, 0) AS TEXT) WHERE k = ?1", [k]);
+  }
+}
+
 const g = globalThis as unknown as { __harbingerNotifyHumanStore?: MemoryNotifyStore; __harbingerNotifyHumanSecret?: string };
 
 /**
- * Preview and local: in-memory only, so preview writes never reach the production KV
- * (KV_REST_API_* is shared by Production and Preview on this project).
- * Production (only if explicitly enabled): a dedicated NOTIFY_HUMAN_KV_* database, else fail closed.
+ * Preview: the dedicated preview D1 database (never the production one, never the shared grant KV).
+ * Production (only if explicitly enabled): the dedicated production D1 database, else fail closed.
+ * Local dev/tests without D1 credentials: in-memory.
  */
 export function notifyStoreFromEnv(env: Env = process.env): NotifyStore | null {
+  const token = env.NOTIFY_HUMAN_D1_TOKEN || env.CLOUDFLARE_API_TOKEN;
   if (isProductionEnv(env)) {
-    const url = env.NOTIFY_HUMAN_KV_REST_API_URL;
-    const token = env.NOTIFY_HUMAN_KV_REST_API_TOKEN;
-    if (url && token) return new UpstashNotifyStore(url, token);
+    const db = env.NOTIFY_HUMAN_D1_DATABASE_ID || D1_PROD_DATABASE_ID;
+    if (db === D1_PREVIEW_DATABASE_ID) return null;
+    if (token) return new D1NotifyStore(db, token);
     return null;
   }
+  if (env.NOTIFY_HUMAN_STORE === "memory") return memoryStore();
+  const db = env.NOTIFY_HUMAN_D1_DATABASE_ID || D1_PREVIEW_DATABASE_ID;
+  if (db === D1_PROD_DATABASE_ID) return null;
+  if (token && (env.VERCEL_ENV === "preview" || env.NOTIFY_HUMAN_D1_DATABASE_ID)) return new D1NotifyStore(db, token);
+  return memoryStore();
+}
+
+function memoryStore(): MemoryNotifyStore {
   if (!g.__harbingerNotifyHumanStore) g.__harbingerNotifyHumanStore = new MemoryNotifyStore();
   return g.__harbingerNotifyHumanStore;
 }
@@ -348,6 +430,73 @@ function originOf(request: Request): string {
   return `${proto}://${host}`;
 }
 
+
+// ---------------------------------------------------------------- global delivery caps
+
+/**
+ * Hard global caps on outbound email (confirmations + alerts), kept below the free quota of the
+ * planned $0 delivery provider. Reserved BEFORE payment; released if payment or delivery fails.
+ * Over the cap: 503 delivery-cap-reached, charged:false.
+ */
+export const GLOBAL_CAPS = { perDay: 80, perMonth: 2400 } as const;
+
+type CounterStore = NotifyStore & {
+  incrIfBelow?(k: string, max: number, ttlSec: number): Promise<number | null>;
+  decr?(k: string): Promise<void>;
+};
+
+function capKeys(now: number) {
+  const d = new Date(now);
+  const day = d.toISOString().slice(0, 10);
+  const month = d.toISOString().slice(0, 7);
+  return { day: PREFIX + "cap:day:" + day, month: PREFIX + "cap:month:" + month };
+}
+
+async function incrIfBelow(s: NotifyStore, k: string, max: number, ttl: number): Promise<boolean> {
+  const c = s as CounterStore;
+  if (c.incrIfBelow) return (await c.incrIfBelow(k, max, ttl)) !== null;
+  const n = (await s.get<number>(k)) ?? 0;
+  if (n >= max) return false;
+  await s.set(k, n + 1, ttl);
+  return true;
+}
+
+async function decr(s: NotifyStore, k: string) {
+  const c = s as CounterStore;
+  if (c.decr) return c.decr(k);
+  const n = (await s.get<number>(k)) ?? 0;
+  await s.set(k, Math.max(0, n - 1));
+}
+
+/** Reserve one global delivery slot. Returns a release function, or null when a cap is reached. */
+export async function reserveGlobalSlot(s: NotifyStore, now: number): Promise<(() => Promise<void>) | null> {
+  const k = capKeys(now);
+  if (!(await incrIfBelow(s, k.day, GLOBAL_CAPS.perDay, 2 * 86_400))) return null;
+  if (!(await incrIfBelow(s, k.month, GLOBAL_CAPS.perMonth, 62 * 86_400))) {
+    await decr(s, k.day);
+    return null;
+  }
+  return async () => {
+    await decr(s, k.day);
+    await decr(s, k.month);
+  };
+}
+
+function capReached(scope: "day" | "month" = "day"): Response {
+  return json(
+    503,
+    {
+      error: "delivery-cap-reached",
+      charged: false,
+      delivered: false,
+      meaning: "Harbinger has reached its global email delivery cap for now. Nothing was charged or delivered. Try again later.",
+      caps: GLOBAL_CAPS,
+      scope,
+    },
+    { "retry-after": "3600" },
+  );
+}
+
 // ---------------------------------------------------------------- delivery
 
 export type DeliveryMode = "stub" | "cloudflare";
@@ -395,7 +544,7 @@ const GENERIC_SUBSCRIBE = {
     "If this address can receive Harbinger alerts, a confirmation email was sent. Alerts are delivered only after the recipient confirms. Nothing was charged.",
 };
 
-export async function handleSubscribe(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
+async function handleSubscribeUnguarded(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
   if (!notifyHumanAvailable(env)) return notFoundResponse();
   const s = store();
   const secret = signingSecret(env);
@@ -416,6 +565,11 @@ export async function handleSubscribe(request: Request, env: Env = process.env, 
     rcpt.status !== "verified" &&
     day.length < LIMITS.confirmPerRecipientPerDay &&
     (await bumpWindow(s, "conf-ip:" + ip, 3600_000, LIMITS.confirmPerIpPerHour, now));
+  let releaseConfirm: (() => Promise<void>) | null = null;
+  if (eligible) {
+    releaseConfirm = await reserveGlobalSlot(s, now);
+    if (!releaseConfirm) return capReached();
+  }
   if (eligible) {
     rcpt.status = "pending";
     rcpt.confirmSent = [...day, now];
@@ -440,7 +594,7 @@ export async function handleSubscribe(request: Request, env: Env = process.env, 
   return json(202, GENERIC_SUBSCRIBE);
 }
 
-export async function handleConfirm(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
+async function handleConfirmUnguarded(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
   if (!notifyHumanAvailable(env)) return notFoundResponse();
   const s = store();
   const secret = signingSecret(env);
@@ -467,7 +621,7 @@ export async function handleConfirm(request: Request, env: Env = process.env, no
   return html(200, "Confirmed", "You will now receive Harbinger alerts from your agent. Every alert includes an unsubscribe link.");
 }
 
-export async function handleUnsubscribe(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
+async function handleUnsubscribeUnguarded(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
   if (!notifyHumanAvailable(env)) return notFoundResponse();
   const s = store();
   const secret = signingSecret(env);
@@ -611,6 +765,14 @@ function rateCheck(plan: Plan, deliveredTimes: number[], now: number): Plan {
 }
 
 export async function handleNotify(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
+  try {
+    return await handleNotifyInner(request, env, now);
+  } catch {
+    return json(503, { error: "notify-human-unavailable", charged: false, delivered: false });
+  }
+}
+
+async function handleNotifyInner(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
   if (!notifyHumanAvailable(env)) return notFoundResponse();
   const s = store();
   const secret = signingSecret(env);
@@ -672,10 +834,18 @@ export async function handleNotify(request: Request, env: Env = process.env, now
   }
 
   const resourceUrl = `${originOf(request)}/v1/notify-human`;
+  const release = await reserveGlobalSlot(s, now);
+  if (!release) return capReached();
   const payHeader = request.headers.get("payment-signature") ?? request.headers.get("x-payment");
-  if (!payHeader) return paymentRequired(resourceUrl);
+  if (!payHeader) {
+    await release();
+    return paymentRequired(resourceUrl);
+  }
   const payload = decodePayment(payHeader);
-  if (!payload) return paymentRequired(resourceUrl, "Invalid payment header");
+  if (!payload) {
+    await release();
+    return paymentRequired(resourceUrl, "Invalid payment header");
+  }
   const accepted = (payload.accepted ?? {}) as Record<string, unknown>;
   const want = paymentRequirements(resourceUrl).accepts[0]!;
   const net = String(accepted.network ?? payload.network ?? "");
@@ -685,12 +855,14 @@ export async function handleNotify(request: Request, env: Env = process.env, now
     (accepted.asset && String(accepted.asset).toLowerCase() !== want.asset.toLowerCase()) ||
     (net && net !== NETWORK && net !== "base")
   ) {
+    await release();
     return paymentRequired(resourceUrl, "Payment does not match the requirements");
   }
 
   const fp = paymentFingerprint(payload);
   const paidKey = PREFIX + "pay:" + fp;
   if (!(await s.setnx(paidKey, { at: now, state: "pending" }, Math.ceil(LIMITS.paymentMaxAgeMs / 1000)))) {
+    await release();
     return paymentRequired(resourceUrl, "Payment already used");
   }
   const fac = facilitatorOverride ?? httpFacilitator(env);
@@ -700,13 +872,16 @@ export async function handleNotify(request: Request, env: Env = process.env, now
     const v = await fac.verify(payload, requirements);
     if (!v || v.isValid !== true) {
       await s.set(paidKey, { at: now, state: "invalid" }, 60);
+      await release();
       return paymentRequired(resourceUrl, "Payment verification failed" + (v?.invalidReason ? ": " + String(v.invalidReason).slice(0, 80) : ""));
     }
     settled = await fac.settle(payload, requirements);
   } catch {
+    await release();
     return json(503, { error: "facilitator-unavailable", charged: false, delivered: false });
   }
   if (!settled || settled.success !== true) {
+    await release();
     return paymentRequired(resourceUrl, "Payment settlement failed" + (settled?.errorReason ? ": " + String(settled.errorReason).slice(0, 80) : ""));
   }
   await s.set(paidKey, { at: now, state: "settled", tx: settled.transaction ?? null }, Math.ceil(LIMITS.paymentMaxAgeMs / 1000));
@@ -721,6 +896,7 @@ export async function handleNotify(request: Request, env: Env = process.env, now
     (agent ? `\n\nFrom your agent: ${agent}` : "") +
     `\n\nSent by Harbinger on behalf of your agent. Key: ${key}\nUnsubscribe: ${unsubLink}\n`;
   const sent = await deliver(s, { kind: plan.kind, to: rcpt.email, subject: `Harbinger: [${label}] ${title}`, text }, env);
+  if (sent.status === "failed") await release();
 
   // Update incident + recipient counters.
   const next: Incident = inc ?? { active: false, severity, delivered: false, lastSent: 0, openedAt: now };
@@ -762,7 +938,7 @@ export async function handleNotify(request: Request, env: Env = process.env, now
 }
 
 /** Preview-only view of the stub outbox, guarded by the crew preview test token. 404 in production. */
-export async function handleStubOutbox(request: Request, env: Env = process.env): Promise<Response> {
+async function handleStubOutboxUnguarded(request: Request, env: Env = process.env): Promise<Response> {
   if (isProductionEnv(env) || !notifyHumanAvailable(env)) return notFoundResponse();
   const t = env.NOTIFY_HUMAN_PREVIEW_READ_TOKEN || env.HARBINGER_TEST_TOKEN;
   const auth = request.headers.get("authorization") ?? "";
@@ -775,4 +951,36 @@ export async function handleStubOutbox(request: Request, env: Env = process.env)
   const msgs = await s.list<StubMessage>(PREFIX + "outbox");
   const filter = new URL(request.url).searchParams.get("to")?.toLowerCase();
   return json(200, { delivery: deliveryMode(env), store: s.kind, messages: filter ? msgs.filter((m) => m.to === filter) : msgs });
+}
+
+export async function handleSubscribe(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
+  try {
+    return await handleSubscribeUnguarded(request, env, now);
+  } catch {
+    return json(503, { error: "notify-human-unavailable", charged: false });
+  }
+}
+
+export async function handleConfirm(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
+  try {
+    return await handleConfirmUnguarded(request, env, now);
+  } catch {
+    return json(503, { error: "notify-human-unavailable", charged: false });
+  }
+}
+
+export async function handleUnsubscribe(request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
+  try {
+    return await handleUnsubscribeUnguarded(request, env, now);
+  } catch {
+    return json(503, { error: "notify-human-unavailable", charged: false });
+  }
+}
+
+export async function handleStubOutbox(request: Request, env: Env = process.env): Promise<Response> {
+  try {
+    return await handleStubOutboxUnguarded(request, env);
+  } catch {
+    return json(503, { error: "notify-human-unavailable", charged: false });
+  }
 }
