@@ -1,6 +1,7 @@
 import { HORIZONS, INSTRUMENTS, PAIR_BOOK, SWARM, WATCH_BOOK } from "@/lib/agency";
 import { fetchMany } from "@/lib/markets";
 import { scoreSeries, type ScoredAgency } from "@/lib/score";
+import { makeFiredInput, recordFired } from "@/lib/fired-log";
 
 let cache: { at: number; scored: ScoredAgency } | null = null;
 const TTL_MS = 180_000;
@@ -42,5 +43,21 @@ export async function runPatrol(force = false): Promise<ScoredAgency> {
   );
   const scored = scoreSeries(series);
   cache = { at: Date.now(), scored };
+  try {
+    recordFired(() =>
+      scored.watches
+        .filter((w) => w.fired)
+        .map((w) =>
+          makeFiredInput(
+            w.id,
+            Date.parse(scored.ranAt),
+            w.legs.filter((l) => l.matched).map((l) => l.instrumentId),
+            "patrol",
+          ),
+        ),
+    );
+  } catch {
+    // History logging must never change the patrol result.
+  }
   return scored;
 }

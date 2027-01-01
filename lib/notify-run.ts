@@ -42,6 +42,7 @@ import {
   type Watch,
 } from "@/lib/protocol";
 import { decideTrigger, type LegObservation, type TriggerDecision } from "@/lib/trigger";
+import { makeFiredInput, recordFired } from "@/lib/fired-log";
 
 const POLL_AFTER_SEC = 30;
 const SOURCE_NOTE =
@@ -380,7 +381,23 @@ async function evaluate(m: Monitor, watch: Watch, book: WatchDef, check: OkCheck
   });
   if (decision.action === "fire") {
     const fin = await store.fire(m.id, now, decision.firedAt, fireBody(watch, m, check, decision) as Record<string, unknown>, decision.sample);
-    if (fin.ok) return { kind: "monitor", monitor: fin.monitor };
+    if (fin.ok) {
+      if (!fin.idempotent && fin.monitor.status === "fired") {
+        try {
+          recordFired(() => [
+            makeFiredInput(
+              book.id,
+              decision.firedAt,
+              decision.legs.filter((l) => l.matched).map((l) => l.instrumentId),
+              "notify",
+            ),
+          ]);
+        } catch {
+          // History logging must never change the firing result.
+        }
+      }
+      return { kind: "monitor", monitor: fin.monitor };
+    }
     if (fin.reason === "exhausted" || fin.reason === "expired") {
       const latest = (await store.get(m.id)) ?? (await store.findByGrant(m.grantKey, m.watchId));
       if (latest && (latest.status === "fired" || latest.status === "no-move")) {
