@@ -25,6 +25,7 @@ const nextConfig: NextConfig = {
       { source: "/v1/index", destination: "/api/v1/index" },
       { source: "/v1/watches", destination: "/api/v1/watches" },
       { source: "/v1/fired", destination: "/api/v1/fired" },
+      { source: "/v1/fired/selftest", destination: "/api/v1/fired/selftest" },
       { source: "/v1/hooks", destination: "/api/v1/hooks" },
       { source: "/v1/agency", destination: "/api/v1/agency" },
       { source: "/v1/patrol", destination: "/api/v1/patrol" },

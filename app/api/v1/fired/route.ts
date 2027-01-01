@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { FiredQueryError, firedLogEnabled, getFiredLog, parseFiredQuery, queryFired } from "@/lib/fired-log";
+import { FiredQueryError, firedLogEnabled, getFiredLog, parseFiredQuery, readFiredLog } from "@/lib/fired-log";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -28,10 +28,11 @@ export async function GET(request: Request) {
   if (denied) return denied;
   if (!firedLogEnabled()) return json(503, { error: "fired-log-disabled" });
   try {
-    const q = parseFiredQuery(new URL(request.url).searchParams);
+    const params = new URL(request.url).searchParams;
+    parseFiredQuery(params);
     const store = getFiredLog();
     if (!store) return json(503, { error: "fired-log-store-unavailable" });
-    const page = await queryFired(store, q);
+    const page = await readFiredLog(store, params);
     return json(200, { records: page.records, nextCursor: page.nextCursor, storage: store.kind });
   } catch (e) {
     if (e instanceof FiredQueryError) return json(400, { error: "invalid-query", meaning: e.message });
