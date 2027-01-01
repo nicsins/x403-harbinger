@@ -26,7 +26,7 @@ import { callbackIsPublic, newHookSecret, signBody, validateCallbackUrl } from "
 import { fetchInstrumentQuotes, type InstrumentQuote } from "@/lib/live-quote";
 import { QUOTE_FUTURE_SKEW_MS, QUOTE_MAX_AGE_MS } from "@/lib/markets";
 import { MemoryMonitorStore, monitorStoreFromEnv, type Monitor, type MonitorStore } from "@/lib/monitor-store";
-import { previewSelfTest } from "@/lib/preview-selftest-context";
+import { previewSelfTest, registerPreviewSelfTest, type PreviewSelfTestScope } from "@/lib/preview-selftest-context";
 import { isProductionEnv } from "@/lib/env";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -56,6 +56,7 @@ const SOURCE_NOTE =
 type OkCheck = Extract<GrantCheck, { ok: true }>;
 
 const selfTestScope = new AsyncLocalStorage<string>();
+registerPreviewSelfTest(new AsyncLocalStorage<PreviewSelfTestScope>());
 
 /** Monitor owner key: tx hash, "demo", or "selftest:<mock user>". */
 function grantKeyOf(check: OkCheck): string {
