@@ -25,9 +25,10 @@ import { grantStoreFromEnv, MemoryGrantStore, type GrantBinding } from "@/lib/gr
 import { callbackIsPublic, newHookSecret, signBody, validateCallbackUrl } from "@/lib/hook-delivery";
 import { fetchInstrumentQuotes, type InstrumentQuote } from "@/lib/live-quote";
 import { QUOTE_FUTURE_SKEW_MS, QUOTE_MAX_AGE_MS } from "@/lib/markets";
-import { MemoryMonitorStore, monitorStoreFromEnv, type Monitor, type MonitorStore } from "@/lib/monitor-store";
+import { MemoryMonitorStore, isTestMonitor, monitorStoreFromEnv, selfTestMonitorStoreFromEnv, type Monitor, type MonitorStore } from "@/lib/monitor-store";
 import { previewSelfTest, registerPreviewSelfTest, type PreviewSelfTestScope } from "@/lib/preview-selftest-context";
 import { isProductionEnv } from "@/lib/env";
+import { notFound } from "next/navigation";
 import { isDeepStrictEqual } from "node:util";
 import {
   H,
@@ -36,6 +37,7 @@ import {
   corsHeaders,
   findWatch,
   gateGrant,
+  gateSelfTest,
   grantDeniedResponse,
   mintReceipt,
   liveDeliveries,
@@ -65,10 +67,10 @@ function grantKeyOf(check: OkCheck): string {
   return selfTestScope.getStore() ?? "demo";
 }
 
-/** Present a self-test request to the normal grant path as the demo grant. */
+/** Remove caller credentials; the authenticated self-test identity travels in selfTestScope. */
 function selfTestRequest(request: Request): Request {
   const headers = new Headers(request.headers);
-  headers.set(H.grant, DEMO_GRANT);
+  headers.delete(H.grant);
   headers.delete("authorization");
   if (request.method === "GET" || request.method === "HEAD" || request.bodyUsed) {
     headers.delete("content-length");
@@ -107,7 +109,9 @@ async function recoverMonitorHeldGrant(
   if (!txHash) return null;
   const watch = findWatch(watchIdRaw);
   if (!watch) return null;
-  const store = previewSelfTest.getStore()?.monitors ?? monitorStoreFromEnv();
+  const store =
+    previewSelfTest.getStore()?.monitors ??
+    (selfTestScope.getStore() !== undefined ? selfTestMonitorStoreFromEnv() : monitorStoreFromEnv());
   if (!store) return null;
   let m: Monitor | null;
   try {
@@ -139,7 +143,14 @@ async function recoverMonitorHeldGrant(
   return { ok: true, watch, check };
 }
 
+async function requestGate(grantRaw: string | null, watchIdRaw: string | null, route: string): Promise<GrantGate> {
+  const key = selfTestScope.getStore();
+  if (key !== undefined) return gateSelfTest(key, watchIdRaw);
+  return gateGrant(grantRaw, watchIdRaw, { consume: false, route });
+}
+
 function wellFormedGrant(raw: string | null): boolean {
+  if (selfTestScope.getStore() !== undefined) return true;
   const g = (raw ?? "").trim();
   if (!g) return false;
   if (g === DEMO_GRANT) return allowDemoGrant();
@@ -407,18 +418,30 @@ async function evaluate(m: Monitor, watch: Watch, book: WatchDef, check: OkCheck
     now,
   });
   if (decision.action === "fire") {
-    const fin = await store.fire(m.id, now, decision.firedAt, fireBody(watch, m, check, decision) as Record<string, unknown>, decision.sample);
+    const testFire =
+      isTestMonitor(m) || check.kind === "self-test" || selfTestScope.getStore() !== undefined || previewSelfTest.getStore() !== undefined;
+    const firedBody = fireBody(watch, m, check, decision) as Record<string, unknown>;
+    const fin = await store.fire(
+      m.id,
+      now,
+      decision.firedAt,
+      testFire ? { ...firedBody, test: true, settlement: "self-test" } : firedBody,
+      decision.sample,
+    );
     if (fin.ok) {
       if (!fin.idempotent && fin.monitor.status === "fired") {
         try {
-          recordFired(() => [
-            makeFiredInput(
-              book.id,
-              decision.firedAt,
-              decision.legs.filter((l) => l.matched).map((l) => l.instrumentId),
-              "notify",
-            ),
-          ]);
+          recordFired(
+            () => [
+              makeFiredInput(
+                book.id,
+                decision.firedAt,
+                decision.legs.filter((l) => l.matched).map((l) => l.instrumentId),
+                "notify",
+              ),
+            ],
+            { test: testFire || isTestMonitor(fin.monitor) },
+          );
         } catch {
           // History logging must never change the firing result.
         }
@@ -498,6 +521,7 @@ async function openOrResume(
     kind,
     watchId: watch.id,
     grantKey,
+    ...(isSelfTestKey(grantKey) ? { test: true as const, settlement: "self-test" as const } : {}),
     startedAt: now,
     deadlineAt: now + watch.windowMs,
     baseline: base.baseline,
@@ -523,7 +547,9 @@ function quotaSpent(check: OkCheck): boolean {
 const STREAM_FIRE_STRAGGLER_MS = 15_000;
 
 async function withStore<T>(fn: (store: MonitorStore) => Promise<T>): Promise<T | Response> {
-  const store = previewSelfTest.getStore()?.monitors ?? monitorStoreFromEnv();
+  const store =
+    previewSelfTest.getStore()?.monitors ??
+    (selfTestScope.getStore() !== undefined ? selfTestMonitorStoreFromEnv() : monitorStoreFromEnv());
   if (!store) return storeUnavailable();
   try {
     return await fn(store);
@@ -548,7 +574,7 @@ async function handleStreamInner(request: Request): Promise<Response> {
     const named = findWatch(watchIdRaw);
     if (named && !watchBookById(named.id)) return notPriceWatch();
   }
-  let gate = await gateGrant(grantRaw, watchIdRaw, { consume: false, route: new URL(request.url).pathname });
+  let gate = await requestGate(grantRaw, watchIdRaw, new URL(request.url).pathname);
   if (!gate.ok) {
     const recovered = await recoverMonitorHeldGrant(request, grantRaw, watchIdRaw, gate.response);
     if (!recovered) return gate.response;
@@ -672,7 +698,7 @@ async function handleHookPostInner(request: Request, body: Record<string, unknow
     const named = findWatch(watchIdRaw);
     if (named && !watchBookById(named.id)) return notPriceWatch();
   }
-  const gate = await gateGrant(grantRaw, watchIdRaw, { consume: false, route: new URL(request.url).pathname });
+  const gate = await requestGate(grantRaw, watchIdRaw, new URL(request.url).pathname);
   if (!gate.ok) return asHookDenial(gate.response);
   const callback = validateCallbackUrl(body.callbackUrl);
   if (!callback.ok) {
@@ -748,9 +774,7 @@ function selfTestJson(status: number, body: Record<string, unknown>, extra: Reco
 
 /** Drive the normal stream fire path with synthetic quotes and isolated monitors. */
 export async function handleFiredSelfTest(request: Request): Promise<Response> {
-  if (!firedSelfTestAvailable()) {
-    return new Response(null, { status: 404, headers: { "cache-control": "no-store" } });
-  }
+  if (!firedSelfTestAvailable()) return notFound();
   if (request.method !== "POST") return selfTestJson(405, { error: "method-not-allowed" }, { Allow: "POST" });
   const auth = await testAuth(request);
   if (auth.kind === "deny") return testDenyResponse(auth);
@@ -766,7 +790,7 @@ export async function handleFiredSelfTest(request: Request): Promise<Response> {
     return await previewSelfTest.run(scope, () =>
       selfTestScope.run(auth.grantKey, async () => {
         const url = new URL("/v1/stream", request.url);
-        const headers = { accept: "application/json", [H.watch]: watchId, [H.grant]: DEMO_GRANT };
+        const headers = { accept: "application/json", [H.watch]: watchId };
         const opened = await handleStreamInner(new Request(url, { headers }));
         const openedBody = (await opened.json()) as Record<string, unknown>;
         if (opened.status !== 202 || typeof openedBody.monitorId !== "string") {
@@ -833,7 +857,7 @@ async function handleHookGetInner(request: Request): Promise<Response> {
     const named = findWatch(watchIdRaw);
     if (named && !watchBookById(named.id)) return notPriceWatch();
   }
-  let gate = await gateGrant(grantRaw, watchIdRaw, { consume: false, route: new URL(request.url).pathname });
+  let gate = await requestGate(grantRaw, watchIdRaw, new URL(request.url).pathname);
   if (!gate.ok) {
     const recovered = await recoverMonitorHeldGrant(request, grantRaw, watchIdRaw, gate.response);
     if (!recovered) return asHookDenial(gate.response);
@@ -874,10 +898,14 @@ function cronGate(request: Request): Response | null {
 }
 
 async function deliverOne(store: MonitorStore, id: string, now: number): Promise<"delivered" | "failed" | "skipped"> {
+  if (isProductionEnv()) {
+    const existing = await store.get(id);
+    if (existing && isTestMonitor(existing)) return "skipped";
+  }
   const claim = await store.claimDelivery(id, now);
   if (!claim.ok || !claim.claimed || !claim.monitor) return "skipped";
   const m = claim.monitor;
-  if (isSelfTestKey(m.grantKey)) {
+  if (isTestMonitor(m)) {
     // Self-test hooks never send outbound notifications.
     await store.ackDelivery(id, now, false, "self-test-no-outbound", true);
     return "skipped";
@@ -927,9 +955,14 @@ export async function handlePump(request: Request): Promise<Response> {
     let noMove = 0;
     let pending = 0;
     let errors = 0;
-    for (const id of await store.listPending(50)) {
+    const skipTests = isProductionEnv();
+    let pendingProcessed = 0;
+    for (const id of await store.listPending(skipTests ? Number.MAX_SAFE_INTEGER : 50)) {
+      if (pendingProcessed >= 50) break;
       try {
         const m = await store.get(id);
+        if (skipTests && m && isTestMonitor(m)) continue;
+        pendingProcessed += 1;
         if (!m || m.status !== "pending") continue;
         const watch = findWatch(m.watchId);
         const book = watch ? watchBookById(watch.id) : null;
@@ -940,7 +973,7 @@ export async function handlePump(request: Request): Promise<Response> {
         const check: OkCheck | null =
           m.grantKey === "demo"
             ? { ok: true, kind: "demo" }
-            : isSelfTestKey(m.grantKey)
+            : isTestMonitor(m)
               ? { ok: true, kind: "self-test", grantKey: m.grantKey }
               : await liveTxCheck(m);
         if (!check) {
@@ -961,8 +994,15 @@ export async function handlePump(request: Request): Promise<Response> {
     }
     let delivered = 0;
     let deliveryFailed = 0;
-    for (const id of await store.listOutbox(50)) {
+    let outboxProcessed = 0;
+    for (const id of await store.listOutbox(skipTests ? Number.MAX_SAFE_INTEGER : 50)) {
+      if (outboxProcessed >= 50) break;
       try {
+        if (skipTests) {
+          const m = await store.get(id);
+          if (m && isTestMonitor(m)) continue;
+        }
+        outboxProcessed += 1;
         const result = await deliverOne(store, id, now);
         if (result === "delivered") delivered += 1;
         else if (result === "failed") deliveryFailed += 1;

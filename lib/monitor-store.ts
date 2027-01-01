@@ -12,6 +12,7 @@
  */
 import {
   GRANT_KEY_PREFIX,
+  MemoryGrantStore,
   sharedMemoryStore,
   upstashRest,
   type GrantBinding,
@@ -27,9 +28,25 @@ const MON_PREFIX = "harbinger:mon:";
 const PENDING_KEY = "harbinger:mon:pending";
 const OUTBOX_KEY = "harbinger:mon:outbox";
 
+function isTestKey(grantKey: string): boolean {
+  const k = String(grantKey ?? "").trim().toLowerCase();
+  return k.startsWith("selftest:") || k.startsWith("self-test:") || k.startsWith("test:");
+}
+
+function hasLabels(v: unknown): boolean {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return o.test === true || o.settlement === "self-test";
+}
+
+/** A monitor owned by a test identity or carrying a test label. */
+export function isTestMonitor(m: Monitor): boolean {
+  return isTestKey(m.grantKey) || hasLabels(m) || hasLabels(m.result);
+}
+
 /** Demo and self-test monitors never bind or consume a paid grant. */
 export function isUnpaidKey(grantKey: string): boolean {
-  return grantKey === "demo" || grantKey.startsWith("selftest:");
+  return grantKey === "demo" || isTestKey(grantKey);
 }
 
 export function hookBackoffMs(attempts: number): number {
@@ -69,6 +86,8 @@ export type Monitor = {
   delivery?: DeliveryState;
   grantUsed?: number;
   grantQuota?: number;
+  test?: true;
+  settlement?: "self-test";
 };
 
 export type MonitorOp =
@@ -137,6 +156,8 @@ export function normalizeMonitor(raw: Monitor): Monitor {
     ...(delivery ? { delivery } : {}),
     ...(raw.grantUsed != null ? { grantUsed: Number(raw.grantUsed) } : {}),
     ...(raw.grantQuota != null ? { grantQuota: Number(raw.grantQuota) } : {}),
+    ...(raw.test === true ? { test: true as const } : {}),
+    ...(raw.settlement === "self-test" ? { settlement: "self-test" as const } : {}),
   };
 }
 
@@ -204,7 +225,7 @@ export class MemoryMonitorStore implements MonitorStore {
       const m = this.monitors.get(id);
       if (!m) return { ok: false, reason: "missing" };
       if (m.status === "fired" || m.status === "no-move") return { ok: true, idempotent: true, monitor: clone(m) };
-      if (!isUnpaidKey(m.grantKey)) {
+      if (!isUnpaidKey(m.grantKey) && !isTestMonitor(m)) {
         // Open monitor owns the grant through its deadline (+5m grace), even if the bare TTL lapsed.
         await this.grants.coverUntil(m.grantKey, m.watchId, m.deadlineAt + 5 * 60 * 1000);
         const redeemed = await this.grants.redeem(m.grantKey, m.watchId, now, true);
@@ -582,6 +603,9 @@ export class UpstashMonitorStore implements MonitorStore {
   }
 
   async create(monitor: Monitor, renew: boolean): Promise<{ created: boolean; monitor: Monitor }> {
+    if (!isProductionEnv() && isTestMonitor(monitor)) {
+      throw new Error("non-production test monitors cannot be stored in shared Upstash");
+    }
     const existing = await this.cmd(["GET", this.openKey(monitor.grantKey, monitor.watchId)]);
     const oldKey = typeof existing === "string" && existing ? this.monKey(existing) : this.monKey(monitor.id);
     const raw = await this.cmd([
@@ -611,7 +635,7 @@ export class UpstashMonitorStore implements MonitorStore {
   async fire(id: string, now: number, firedAt: number, result: Record<string, unknown>, sample: MonitorSample | null): Promise<MonitorOp> {
     const current = await this.get(id);
     if (!current) return { ok: false, reason: "missing" };
-    const demo = isUnpaidKey(current.grantKey);
+    const demo = isUnpaidKey(current.grantKey) || isTestMonitor(current);
     const raw = await this.cmd([
       "EVAL",
       MONITOR_FIRE_LUA,
@@ -697,13 +721,31 @@ export function monitorStoreFromEnv(env: Env = process.env): MonitorStore | null
   return sharedMonitorStore();
 }
 
-const g = globalThis as unknown as { __harbingerMonitorStore?: MemoryMonitorStore };
+const g = globalThis as unknown as {
+  __harbingerMonitorStore?: MemoryMonitorStore;
+  __harbingerPreviewTestMonitorStore?: MemoryMonitorStore;
+};
 
 export function sharedMonitorStore(): MemoryMonitorStore {
   if (!g.__harbingerMonitorStore) g.__harbingerMonitorStore = new MemoryMonitorStore(sharedMemoryStore());
   return g.__harbingerMonitorStore;
 }
 
+/** Outside production, self-test monitors never use the shared Upstash database. */
+export function selfTestMonitorStoreFromEnv(env: Env = process.env): MonitorStore | null {
+  if (isProductionEnv(env)) return monitorStoreFromEnv(env);
+  const url = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
+  const token = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) {
+    if (!g.__harbingerPreviewTestMonitorStore) {
+      g.__harbingerPreviewTestMonitorStore = new MemoryMonitorStore(new MemoryGrantStore());
+    }
+    return g.__harbingerPreviewTestMonitorStore;
+  }
+  return sharedMonitorStore();
+}
+
 export function resetSharedMonitorStore(): void {
   g.__harbingerMonitorStore = undefined;
+  g.__harbingerPreviewTestMonitorStore = undefined;
 }

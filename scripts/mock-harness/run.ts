@@ -223,7 +223,7 @@ scenario("token-revoked", "token", async () => {
   process.env.HARBINGER_TEST_TOKEN_REVOKED = "true";
   const o = await call(streamGET, "GET", "/v1/stream", { user: "alice", headers: W("w_btc_10_1h") });
   delete process.env.HARBINGER_TEST_TOKEN_REVOKED;
-  judge("token-revoked", "token", "alice", { method: "GET", path: "/v1/stream" }, { status: 403, error: "test-token-revoked" }, brief(o), o.ms, o.status === 403 && o.body.error === "test-token-revoked");
+  judge("token-revoked", "token", "alice", { method: "GET", path: "/v1/stream" }, { status: 403, forbidden: "grant-required" }, brief(o), o.ms, o.status === 403 && o.body.forbidden === "grant-required");
 });
 
 scenario("token-expired", "token", async () => {
@@ -231,7 +231,7 @@ scenario("token-expired", "token", async () => {
   process.env.HARBINGER_TEST_TOKEN_EXPIRES_AT = new Date(T0 - 1000).toISOString();
   const o = await call(streamGET, "GET", "/v1/stream", { user: "alice", headers: W("w_btc_10_1h") });
   delete process.env.HARBINGER_TEST_TOKEN_EXPIRES_AT;
-  judge("token-expired", "token", "alice", { method: "GET", path: "/v1/stream" }, { status: 403, error: "test-token-expired" }, brief(o), o.ms, o.status === 403 && o.body.error === "test-token-expired");
+  judge("token-expired", "token", "alice", { method: "GET", path: "/v1/stream" }, { status: 403, forbidden: "grant-required" }, brief(o), o.ms, o.status === 403 && o.body.forbidden === "grant-required");
 });
 
 scenario("token-replay-same-user-resumes", "replay", async () => {

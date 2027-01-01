@@ -90,7 +90,7 @@ describe("crew test token", () => {
     process.env.HARBINGER_TEST_TOKEN = TOKEN;
     const r = await stream(bearer());
     assert.equal(r.status, 403);
-    assert.equal(((await r.json()) as { error: string }).error, "test-token-prod-off");
+    assert.equal(((await r.json()) as { forbidden: string }).forbidden, "grant-required");
   });
 
   test("revoked, expired, short and reused tokens are refused", async () => {

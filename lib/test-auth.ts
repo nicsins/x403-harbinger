@@ -52,7 +52,8 @@ export function testTokenState(env: Env = process.env, now = Date.now()): { acti
   for (const other of [env.CRON_SECRET, env.FIRED_LOG_READ_TOKEN]) {
     if (other && sameSecret(other, token)) return { active: false, reason: "not-separate" };
   }
-  if (env.HARBINGER_TEST_TOKEN_REVOKED === "true") return { active: false, reason: "revoked" };
+  const revoked = (env.HARBINGER_TEST_TOKEN_REVOKED ?? "").trim().toLowerCase();
+  if (revoked !== "" && revoked !== "false" && revoked !== "0") return { active: false, reason: "revoked" };
   if (env.HARBINGER_TEST_TOKEN_EXPIRES_AT) {
     const exp = Date.parse(env.HARBINGER_TEST_TOKEN_EXPIRES_AT);
     if (!Number.isFinite(exp) || now >= exp) return { active: false, reason: "expired" };
@@ -108,7 +109,8 @@ export async function testAuth(request: Request, env: Env = process.env, now = D
   const token = env.HARBINGER_TEST_TOKEN;
   if (!presented || !token || !sameSecret(presented, token)) return { kind: "none" };
   const state = testTokenState(env, now);
-  if (!state.active) return { kind: "deny", status: 403, reason: "test-token-" + state.reason };
+  // An inactive token is indistinguishable from a wrong bearer.
+  if (!state.active) return { kind: "none" };
   let allowed: boolean;
   try {
     allowed = isProductionEnv(env) ? await durableRateOk(env, now) : memoryRateOk(now);
@@ -152,6 +154,28 @@ export async function labelSelfTest(res: Response): Promise<Response> {
     } catch {
       return new Response(null, { status: res.status, headers });
     }
+  }
+  if (type.includes("text/event-stream")) {
+    const text = await res.text();
+    const labeled = text
+      .split("\n")
+      .map((line) => {
+        if (!line.startsWith("data:")) return line;
+        const cr = line.endsWith("\r") ? "\r" : "";
+        const data = line.slice(5, cr ? -1 : undefined).trim();
+        try {
+          const body = JSON.parse(data) as unknown;
+          if (body && typeof body === "object" && !Array.isArray(body)) {
+            return "data: " + JSON.stringify({ ...(body as Record<string, unknown>), test: true, settlement: "self-test" }) + cr;
+          }
+        } catch {
+          // Keep non-JSON event data unchanged.
+        }
+        return line;
+      })
+      .join("\n");
+    headers.delete("content-length");
+    return new Response(labeled, { status: res.status, headers });
   }
   return new Response(res.body, { status: res.status, headers });
 }

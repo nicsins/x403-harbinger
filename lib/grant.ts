@@ -561,6 +561,14 @@ const deny = (
  * well-formed grant but missing/unknown watch -> 400;
  * tx grant -> bound to first watch, value >= watch price, TTL + quota -> 200 or 403.
  */
+/** Direct check for an identity already authenticated by the crew test token. */
+export function checkSelfTestGrant(grantKey: string, watchIdRaw: string | null | undefined, watch: GrantWatch | null): GrantCheck {
+  if (!grantKey.startsWith("selftest:")) return deny(403, "grant-required");
+  if (!watchIdRaw || !watchIdRaw.trim()) return deny(400, "watch-required");
+  if (!watch) return deny(400, "unknown-watch");
+  return { ok: true, kind: "self-test", grantKey };
+}
+
 export async function checkGrant(
   raw: string | null | undefined,
   watchIdRaw: string | null | undefined,

@@ -1,7 +1,6 @@
 import { H, MEDIA, PROTOCOL, corsHeaders, paidAgentmailLive, paidNotifyPausedResponse, findWatch, grantDeniedResponse, mintReceipt, watchById } from "@/lib/protocol";
-import { checkGrant } from "@/lib/grant";
+import { checkGrant, checkSelfTestGrant } from "@/lib/grant";
 import { labelSelfTest, testAuth, testDenyResponse } from "@/lib/test-auth";
-import { DEMO_GRANT } from "@/lib/grant";
 
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: corsHeaders() });
@@ -26,15 +25,15 @@ export async function POST(request: Request) {
   if (test.kind === "deny") return testDenyResponse(test);
   if (test.kind === "ok") {
     const headers = new Headers(request.headers);
-    headers.set("X-Harbinger-Grant", DEMO_GRANT);
+    headers.delete("X-Harbinger-Grant");
     headers.delete("authorization");
     const body = await request.text();
-    return labelSelfTest(await agentmailInner(new Request(request.url, { method: "POST", headers, body })));
+    return labelSelfTest(await agentmailInner(new Request(request.url, { method: "POST", headers, body }), test.grantKey));
   }
   return agentmailInner(request);
 }
 
-async function agentmailInner(request: Request) {
+async function agentmailInner(request: Request, selfTestKey?: string) {
   const grant = request.headers.get(H.grant);
   let body: Record<string, unknown> = {};
   try { body = (await request.json()) as Record<string, unknown>; } catch { body = {}; }
@@ -59,7 +58,10 @@ async function agentmailInner(request: Request) {
     if (!paidAgentmailLive()) return paidNotifyPausedResponse("agentmail");
     const watchIdRaw = typeof body.watchId === "string" ? body.watchId : null;
     const found = findWatch(watchIdRaw);
-    const check = await checkGrant(grant, watchIdRaw, found, { consume: true, route: new URL(request.url).pathname });
+    const check =
+      selfTestKey !== undefined
+        ? checkSelfTestGrant(selfTestKey, watchIdRaw, found)
+        : await checkGrant(grant, watchIdRaw, found, { consume: true, route: new URL(request.url).pathname });
     if (!check.ok) {
       if (check.status !== 403) return grantDeniedResponse(check, found ?? watchById(null), watchIdRaw);
       return Response.json(

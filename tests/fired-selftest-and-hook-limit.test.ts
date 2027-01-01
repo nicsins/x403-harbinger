@@ -143,6 +143,8 @@ test("concurrent self-tests append distinct records and preserve normal requests
   assert.deepEqual(network, []);
 });
 
+const isFramework404 = (e: unknown) => (e as { digest?: string }).digest === "NEXT_HTTP_ERROR_FALLBACK;404";
+
 test("production and non-preview environments always return 404", async () => {
   process.env.HARBINGER_TEST_TOKEN_PROD_ENABLED = "true";
   process.env.HARBINGER_TEST_TOKEN_EXPIRES_AT = new Date(Date.now() + 86_400_000).toISOString();
@@ -150,18 +152,13 @@ test("production and non-preview environments always return 404", async () => {
   for (const env of ["production", "development", ""]) {
     process.env.VERCEL_ENV = env;
     for (const method of ["POST", "GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"] as const) {
-      if (method === "HEAD") {
-        const r = await selftest.HEAD(new Request(BASE + "/v1/fired/selftest", { method: "HEAD" }));
-        assert.equal(r.status, 404);
-      } else {
-        const r = await selftest[method](call(TOKEN, method));
-        assert.equal(r.status, 404, env + " " + method);
-      }
+      const request = method === "HEAD" ? new Request(BASE + "/v1/fired/selftest", { method: "HEAD" }) : call(TOKEN, method);
+      await assert.rejects(selftest[method](request), isFramework404, env + " " + method);
     }
-    assert.equal((await selftest.POST(call(null))).status, 404);
+    await assert.rejects(selftest.POST(call(null)), isFramework404);
   }
   delete process.env.VERCEL_ENV;
-  assert.equal((await selftest.POST(call())).status, 404);
+  await assert.rejects(selftest.POST(call()), isFramework404);
   assert.equal(await getFiredLog()!.length(), 0);
   assert.deepEqual(network, []);
 });
@@ -173,10 +170,10 @@ test("self-test requires the active test token and respects disabled logging", a
     assert.equal((await r.json()).test, true);
   }
   process.env.HARBINGER_TEST_TOKEN_REVOKED = "true";
-  assert.equal((await selftest.POST(call())).status, 403);
+  assert.equal((await selftest.POST(call())).status, 401);
   delete process.env.HARBINGER_TEST_TOKEN_REVOKED;
   process.env.HARBINGER_TEST_TOKEN_EXPIRES_AT = "2020-01-01T00:00:00Z";
-  assert.equal((await selftest.POST(call())).status, 403);
+  assert.equal((await selftest.POST(call())).status, 401);
   delete process.env.HARBINGER_TEST_TOKEN_EXPIRES_AT;
   delete process.env.HARBINGER_TEST_TOKEN;
   assert.equal((await selftest.POST(call())).status, 401);

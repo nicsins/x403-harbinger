@@ -1,7 +1,6 @@
-import { H, MEDIA, PROTOCOL, corsHeaders, gateGrant } from "@/lib/protocol";
+import { H, MEDIA, PROTOCOL, corsHeaders, gateGrant, gateSelfTest } from "@/lib/protocol";
 import { runPatrol } from "@/lib/patrol";
 import { labelSelfTest, testAuth, testDenyResponse } from "@/lib/test-auth";
-import { DEMO_GRANT, H as HH } from "@/lib/protocol";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -14,23 +13,24 @@ export async function POST(request: Request) {
   const test = await testAuth(request);
   if (test.kind === "deny") return testDenyResponse(test);
   if (test.kind === "ok") {
-    const headers = new Headers(request.headers);
-    headers.set(HH.grant, DEMO_GRANT);
-    headers.delete("authorization");
-    return labelSelfTest(await patrolInner(new Request(request.url, { method: "POST", headers })));
+    return labelSelfTest(await patrolInner(request, test.grantKey));
   }
   return patrolInner(request);
 }
 
-async function patrolInner(request: Request) {
+async function patrolInner(request: Request, selfTestKey?: string) {
   // Patrol sweeps the whole book; it keeps its documented default watch for pricing,
   // but the tx grant is still bound to that watch and consumes one use.
-  const gate = await gateGrant(request.headers.get(H.grant), request.headers.get(H.watch) ?? "w_btc_10_1h", {
-    consume: true,
-    route: new URL(request.url).pathname,
-  });
+  const watchId = request.headers.get(H.watch) ?? "w_btc_10_1h";
+  const gate =
+    selfTestKey !== undefined
+      ? gateSelfTest(selfTestKey, watchId)
+      : await gateGrant(request.headers.get(H.grant), watchId, {
+          consume: true,
+          route: new URL(request.url).pathname,
+        });
   if (!gate.ok) return gate.response;
-  const snap = await runPatrol(true);
+  const snap = await runPatrol(true, selfTestKey !== undefined);
   return new Response(
     JSON.stringify(
       {

@@ -12,12 +12,15 @@ Rules:
 - It must differ from \`CRON_SECRET\` and \`FIRED_LOG_READ_TOKEN\`.
 - Preview and local: active when set.
 - Production: OFF unless \`HARBINGER_TEST_TOKEN_PROD_ENABLED=true\`, and then a future \`HARBINGER_TEST_TOKEN_EXPIRES_AT\` is required. Production enablement needs Nic's go.
-- Revoke: set \`HARBINGER_TEST_TOKEN_REVOKED=true\`, or remove the env var, and redeploy.
+- Revoke: set \`HARBINGER_TEST_TOKEN_REVOKED=true\`, or remove the env var, and redeploy. Any revoke value other than empty, false or 0 (trimmed, case-insensitive) revokes the token. An inactive token behaves exactly like a wrong bearer.
 - Rate limit: 120 requests per minute. Preview uses a per-instance counter; production uses the existing Upstash database and fails closed if it is unavailable.
 - A wrong bearer is ignored and the normal grant gate answers.
 
 Self-test behavior:
-- Treated like the demo grant: no payment check, no grant binding, no quota consumption, no payout.
+- The authenticated self-test identity goes directly to the grant gate, independently of the demo grant: no payment check, no grant binding, no quota consumption, no payout.
+- Outside production, self-test monitors are kept in memory and are never written to the shared Upstash database.
+- The production cron pump skips self-test and test-labeled monitors and their deliveries.
+- Every self-test fire, including patrol, and every SSE self-test event is labeled test: true and settlement: self-test.
 - Responses carry \`test: true\`, \`settlement: "self-test"\`, and \`X-Harbinger-Test: self-test\`.
 - Monitors are keyed \`selftest:<mock user>\`.
 - Hook deliveries for self-test monitors are skipped by the cron pump, so nothing is sent to real people.

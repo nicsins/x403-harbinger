@@ -6,6 +6,7 @@ export { PAID_NOTIFY_PAUSED_REASON, paidAgentmailLive, paidHooksLive, paidStream
 import {
   isValidGrant as _isValidGrant,
   checkGrant,
+  checkSelfTestGrant,
   parseTxGrant,
   allowDemoGrant,
   verifyBaseUsdcGrant,
@@ -290,6 +291,13 @@ export type GrantGate =
  * No or invalid grant -> 403 challenge (for the named watch, or the default
  * watch when none/unknown, as before). Valid-form grant + missing/unknown watch -> 400.
  */
+export function gateSelfTest(grantKey: string, watchIdRaw: string | null | undefined): GrantGate {
+  const watch = findWatch(watchIdRaw);
+  const check = checkSelfTestGrant(grantKey, watchIdRaw, watch);
+  if (check.ok) return { ok: true, watch: watch!, check };
+  return { ok: false, response: grantDeniedResponse(check, watch ?? watchById(null), watchIdRaw) };
+}
+
 export async function gateGrant(
   grant: string | null | undefined,
   watchIdRaw: string | null | undefined,
@@ -340,7 +348,7 @@ export function corsHeaders() {
   const expose = Object.values(H).join(", ");
   return {
     "access-control-allow-origin": "*",
-    "access-control-allow-headers": `${expose}, content-type`,
+    "access-control-allow-headers": `${expose}, content-type, authorization, x-harbinger-test-user`,
     "access-control-allow-methods": "GET, POST, OPTIONS",
     "access-control-expose-headers": expose,
   };

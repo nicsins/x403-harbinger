@@ -35,7 +35,7 @@ export function lastScored() {
   return cache?.scored ?? null;
 }
 
-export async function runPatrol(force = false): Promise<ScoredAgency> {
+export async function runPatrol(force = false, test = false): Promise<ScoredAgency> {
   if (!force && cache && Date.now() - cache.at < TTL_MS) return cache.scored;
   const series = await fetchMany(
     INSTRUMENTS.map((i) => i.symbol),
@@ -55,6 +55,7 @@ export async function runPatrol(force = false): Promise<ScoredAgency> {
             "patrol",
           ),
         ),
+      { test },
     );
   } catch {
     // History logging must never change the patrol result.

@@ -316,7 +316,7 @@ export function makeFiredInput(watchId: string, firedAtMs: number, matchedInstru
  * Schedule a background append. Never throws and never delays the caller.
  * The lazy builder keeps validation failures inside the same safety boundary.
  */
-export function recordFired(build: () => FiredInput[]): void {
+export function recordFired(build: () => FiredInput[], opts: { test?: boolean } = {}): void {
   try {
     if (!firedLogEnabled()) return;
     const synthetic = previewSelfTest.getStore();
@@ -324,7 +324,7 @@ export function recordFired(build: () => FiredInput[]): void {
     const task = Promise.resolve()
       .then(async () => {
         let records = build();
-        if (synthetic) records = records.map((r) => ({ ...r, test: true as const, settlement: "self-test" as const }));
+        if (synthetic || opts.test) records = records.map((r) => ({ ...r, test: true as const, settlement: "self-test" as const }));
         if (!records.length) return;
         if (!store) throw new Error("fired log store unavailable");
         await store.append(records);
