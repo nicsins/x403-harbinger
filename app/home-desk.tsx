@@ -6,6 +6,8 @@ import { HarbingerNews } from "./components/harbinger-news";
 import { VideoFeeds } from "./components/video-feeds";
 import { NETWORK_EDGES, VIDEO_FEEDS, type DeskSnapshot } from "@/lib/desk";
 import { PAY_TO, PROTOCOL, WATCHES } from "@/lib/protocol";
+import { DodecaCarouselLazy } from "./components/dodeca-carousel-lazy";
+import { CAROUSEL_FACES, CAROUSEL_SOURCE_NOTE } from "@/lib/carousel-faces";
 
 function pctClass(n: number | null | undefined) {
   if (n == null) return "";
@@ -17,7 +19,7 @@ function pctClass(n: number | null | undefined) {
 export function HomeDesk({ desk }: { desk: DeskSnapshot | null }) {
   const hot = WATCHES.find((w) => w.hot) ?? WATCHES[0]!;
   return (
-    <main className="main">
+    <main className="main home-calm">
       <section className="grid-3 rise">
         <div>
           <p className="tape">live · x403-harbinger/1.0 · 403 until grant</p>
@@ -76,6 +78,8 @@ export function HomeDesk({ desk }: { desk: DeskSnapshot | null }) {
           ) : null}
         </div>
       </section>
+
+      <DodecaCarouselLazy faces={CAROUSEL_FACES} note={CAROUSEL_SOURCE_NOTE} />
 
       <HarbingerNews />
 
