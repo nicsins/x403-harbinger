@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { INSTRUMENTS, watchBookById } from "@/lib/agency";
 import { isProductionEnv } from "@/lib/env";
+import { previewSelfTest, type PreviewSelfTestScope } from "@/lib/preview-selftest-context";
 
 /**
  * Append-only history of fired watches. See docs/FIRED-WATCH-LOG.md.
@@ -16,6 +17,9 @@ export type FiredInput = {
   kind: FiredKind;
   /** All matched catalog symbols; symbol is the first one. */
   symbols: string[];
+  /** Present only on synthetic preview self-test fires. */
+  test?: true;
+  settlement?: "self-test";
 };
 
 export type FiredRecord = FiredInput & { seq: number };
@@ -49,12 +53,18 @@ function exactKeys(v: Record<string, unknown>, keys: readonly string[]): boolean
   return own.length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(v, k));
 }
 
+function hasTestLabel(o: Record<string, unknown>): boolean {
+  return Object.prototype.hasOwnProperty.call(o, "test") || Object.prototype.hasOwnProperty.call(o, "settlement");
+}
+
 /** Reject any extra or invalid field instead of persisting it. */
 export function validateFiredInput(v: unknown): FiredInput {
   const bad = () => new Error("invalid fired-watch record");
   if (!v || typeof v !== "object" || Array.isArray(v)) throw bad();
   const o = v as Record<string, unknown>;
-  if (!exactKeys(o, FIRED_INPUT_FIELDS)) throw bad();
+  const labeled = hasTestLabel(o);
+  if (!exactKeys(o, labeled ? [...FIRED_INPUT_FIELDS, "test", "settlement"] : FIRED_INPUT_FIELDS)) throw bad();
+  if (labeled && (o.test !== true || o.settlement !== "self-test")) throw bad();
   if (typeof o.watchId !== "string" || !watchBookById(o.watchId)) throw bad();
   const ms = parseUtc(o.firedAt);
   if (ms === null || new Date(ms).toISOString() !== o.firedAt) throw bad();
@@ -75,13 +85,15 @@ export function validateFiredInput(v: unknown): FiredInput {
     sourceUrl: o.sourceUrl as string,
     kind: o.kind,
     symbols: [...(o.symbols as string[])],
+    ...(labeled ? { test: true as const, settlement: "self-test" as const } : {}),
   };
 }
 
 function readRecord(raw: unknown, index: number): FiredRecord {
   if (typeof raw !== "string") throw new Error("invalid stored fired-watch record");
   const o = JSON.parse(raw) as Record<string, unknown>;
-  if (!o || typeof o !== "object" || Array.isArray(o) || !exactKeys(o, FIRED_RECORD_FIELDS)) {
+  const labeled = Boolean(o && typeof o === "object" && hasTestLabel(o));
+  if (!o || typeof o !== "object" || Array.isArray(o) || !exactKeys(o, labeled ? [...FIRED_RECORD_FIELDS, "test", "settlement"] : FIRED_RECORD_FIELDS) || (labeled && (o.test !== true || o.settlement !== "self-test"))) {
     throw new Error("invalid stored fired-watch record");
   }
   if (
@@ -108,6 +120,7 @@ function readRecord(raw: unknown, index: number): FiredRecord {
     sourceUrl: o.sourceUrl as string,
     kind: o.kind,
     symbols,
+    ...(labeled ? { test: true as const, settlement: "self-test" as const } : {}),
   });
 }
 
@@ -258,6 +271,26 @@ export function resetFiredLogForTests(): void {
   g.__harbingerFiredLog = undefined;
 }
 
+/** Preview self-test always writes to the process-local preview memory log. */
+export function previewSelfTestLog(scope: Omit<PreviewSelfTestScope, "log">): PreviewSelfTestScope {
+  const memory = sharedMemory();
+  const log: FiredLogStore = {
+    kind: "memory",
+    async append(records) {
+      const clean = records.map(validateFiredInput);
+      // Both memory operations complete synchronously before the next task runs.
+      const appending = memory.append(clean);
+      const ending = memory.length();
+      await appending;
+      const end = await ending;
+      clean.forEach((r, i) => scope.written.push({ seq: end - clean.length + i + 1, ...r }));
+    },
+    length: () => memory.length(),
+    range: (start, end) => memory.range(start, end),
+  };
+  return { ...scope, log };
+}
+
 /** Build a record solely from catalog definitions and matched instrument ids. */
 export function makeFiredInput(watchId: string, firedAtMs: number, matchedInstrumentIds: readonly string[], kind: FiredKind): FiredInput {
   const watch = watchBookById(watchId);
@@ -286,10 +319,12 @@ export function makeFiredInput(watchId: string, firedAtMs: number, matchedInstru
 export function recordFired(build: () => FiredInput[]): void {
   try {
     if (!firedLogEnabled()) return;
-    const store = getFiredLog();
+    const synthetic = previewSelfTest.getStore();
+    const store = synthetic ? synthetic.log : getFiredLog();
     const task = Promise.resolve()
       .then(async () => {
-        const records = build();
+        let records = build();
+        if (synthetic) records = records.map((r) => ({ ...r, test: true as const, settlement: "self-test" as const }));
         if (!records.length) return;
         if (!store) throw new Error("fired log store unavailable");
         await store.append(records);
@@ -298,6 +333,7 @@ export function recordFired(build: () => FiredInput[]): void {
         console.warn("harbinger: fired-watch log write failed");
       });
     pending.add(task);
+    synthetic?.writes.push(task);
     void task.then(() => pending.delete(task));
     try {
       after(task);
@@ -381,6 +417,19 @@ export function parseFiredQuery(params: URLSearchParams): FiredQuery {
     cursor = { position, snapshot };
   }
   return { since, until, symbol, watchId, kind, limit, cursor };
+}
+
+/** Shared read path for GET /v1/fired and the preview self-test. */
+export async function readFiredLog(store: FiredLogStore, params: URLSearchParams, atSeq?: number) {
+  const query = new URLSearchParams(params);
+  const parsed = parseFiredQuery(query);
+  if (atSeq !== undefined) {
+    const snapshot = await store.length();
+    if (!Number.isSafeInteger(atSeq) || atSeq < 1 || atSeq > snapshot) throw new FiredQueryError("invalid cursor");
+    query.set("cursor", encodeCursor(atSeq - 1, snapshot));
+    return queryFired(store, parseFiredQuery(query));
+  }
+  return queryFired(store, parsed);
 }
 
 export async function queryFired(store: FiredLogStore, q: FiredQuery): Promise<{ records: FiredRecord[]; nextCursor: string | null }> {

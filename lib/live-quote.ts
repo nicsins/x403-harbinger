@@ -1,6 +1,7 @@
 /** Leg quotes for the paid trigger. Tests replace the fetcher; production calls Yahoo. */
 import { INSTRUMENTS } from "@/lib/agency";
 import { fetchLiveQuote, type LiveQuote } from "@/lib/markets";
+import { previewSelfTest } from "@/lib/preview-selftest-context";
 
 export type InstrumentQuote = LiveQuote & { instrumentId: string };
 
@@ -14,6 +15,19 @@ export function setInstrumentQuoteFetcherForTests(fn: Fetcher | null): void {
 }
 
 export async function fetchInstrumentQuotes(instrumentIds: string[], now: number): Promise<InstrumentQuote[]> {
+  const synthetic = previewSelfTest.getStore();
+  if (synthetic) {
+    return instrumentIds.map((id) => ({
+      instrumentId: id,
+      symbol: INSTRUMENTS.find((i) => i.id === id)?.symbol ?? id,
+      price: synthetic.price,
+      asOf: now,
+      ok: true,
+      stale: false,
+      source: "yahoo-chart" as const,
+      interval: "1m" as const,
+    }));
+  }
   if (testFetcher) return testFetcher(instrumentIds, now);
   const byId = new Map(INSTRUMENTS.map((i) => [i.id, i.symbol]));
   const out: InstrumentQuote[] = [];

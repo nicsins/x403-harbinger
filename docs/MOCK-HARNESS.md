@@ -23,6 +23,16 @@ Self-test behavior:
 - Hook deliveries for self-test monitors are skipped by the cron pump, so nothing is sent to real people.
 - AgentMail send stays paused.
 
+## Preview fired-log self-test
+
+`POST /v1/fired/selftest` with `Authorization: Bearer <HARBINGER_TEST_TOKEN>` is available only when `VERCEL_ENV=preview`. Every other environment returns 404, even if the crew test token is enabled in production.
+
+The endpoint opens and polls a monitor through the normal stream path using synthetic BTC quotes (100, then 115). The monitor exists only in a request-local memory store, and no callback is registered or sent. The fired record is stored with `test: true` and `settlement: "self-test"` in the preview's shared memory log. The same invocation reads it back through the read function used by `GET /v1/fired` and returns the written record and the read-back. That memory log is per instance and is lost when the instance stops.
+
+## Hook request size
+
+`POST /v1/hooks` accepts at most 16 KiB (16,384 bytes). A larger body returns 413 before the JSON is parsed or a monitor is created. This applies to both declared `Content-Length` and chunked bodies.
+
 ## Harness
 
 \`\`\`bash

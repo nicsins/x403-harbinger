@@ -72,3 +72,5 @@ Response:
 Records are returned in append order. The first page captures a snapshot, and following pages reuse it, so concurrent appends do not change the current scan. Start a new scan without a cursor to include newer records. Each request scans at most 5,000 entries; a page can contain fewer than `limit` records, or none, while still returning a `nextCursor`. Keep the same filters and continue until `nextCursor` is null. Invalid queries return 400.
 
 POST, PUT, PATCH and DELETE return 405. No existing paid route or price changes.
+
+Records written by the preview-only `POST /v1/fired/selftest` also contain `test: true` and `settlement: "self-test"`. Normal records keep the original fields. See [MOCK-HARNESS.md](MOCK-HARNESS.md).

@@ -21,11 +21,14 @@ import {
   parseTxGrant,
   type GrantCheck,
 } from "@/lib/grant";
-import { grantStoreFromEnv, type GrantBinding } from "@/lib/grant-store";
+import { grantStoreFromEnv, MemoryGrantStore, type GrantBinding } from "@/lib/grant-store";
 import { callbackIsPublic, newHookSecret, signBody, validateCallbackUrl } from "@/lib/hook-delivery";
 import { fetchInstrumentQuotes, type InstrumentQuote } from "@/lib/live-quote";
 import { QUOTE_FUTURE_SKEW_MS, QUOTE_MAX_AGE_MS } from "@/lib/markets";
-import { monitorStoreFromEnv, type Monitor, type MonitorStore } from "@/lib/monitor-store";
+import { MemoryMonitorStore, monitorStoreFromEnv, type Monitor, type MonitorStore } from "@/lib/monitor-store";
+import { previewSelfTest } from "@/lib/preview-selftest-context";
+import { isProductionEnv } from "@/lib/env";
+import { isDeepStrictEqual } from "node:util";
 import {
   H,
   MEDIA,
@@ -44,7 +47,7 @@ import {
 } from "@/lib/protocol";
 import { decideTrigger, type LegObservation, type TriggerDecision } from "@/lib/trigger";
 import { isSelfTestKey, labelSelfTest, testAuth, testDenyResponse } from "@/lib/test-auth";
-import { makeFiredInput, recordFired } from "@/lib/fired-log";
+import { firedLogEnabled, makeFiredInput, previewSelfTestLog, readFiredLog, recordFired } from "@/lib/fired-log";
 
 const POLL_AFTER_SEC = 30;
 const SOURCE_NOTE =
@@ -66,7 +69,10 @@ function selfTestRequest(request: Request): Request {
   const headers = new Headers(request.headers);
   headers.set(H.grant, DEMO_GRANT);
   headers.delete("authorization");
-  if (request.method === "GET" || request.method === "HEAD") return new Request(request.url, { method: request.method, headers });
+  if (request.method === "GET" || request.method === "HEAD" || request.bodyUsed) {
+    headers.delete("content-length");
+    return new Request(request.url, { method: request.method, headers });
+  }
   return new Request(request.url, { method: request.method, headers, body: request.body, duplex: "half" } as RequestInit);
 }
 
@@ -100,7 +106,7 @@ async function recoverMonitorHeldGrant(
   if (!txHash) return null;
   const watch = findWatch(watchIdRaw);
   if (!watch) return null;
-  const store = monitorStoreFromEnv();
+  const store = previewSelfTest.getStore()?.monitors ?? monitorStoreFromEnv();
   if (!store) return null;
   let m: Monitor | null;
   try {
@@ -516,7 +522,7 @@ function quotaSpent(check: OkCheck): boolean {
 const STREAM_FIRE_STRAGGLER_MS = 15_000;
 
 async function withStore<T>(fn: (store: MonitorStore) => Promise<T>): Promise<T | Response> {
-  const store = monitorStoreFromEnv();
+  const store = previewSelfTest.getStore()?.monitors ?? monitorStoreFromEnv();
   if (!store) return storeUnavailable();
   try {
     return await fn(store);
@@ -591,24 +597,74 @@ async function handleStreamInner(request: Request): Promise<Response> {
   return out;
 }
 
-async function readHookBody(request: Request): Promise<Record<string, unknown>> {
+export const HOOK_BODY_MAX_BYTES = 16 * 1024;
+const HOOK_BODY_TOO_LARGE = Symbol("hook-body-too-large");
+
+/** Read at most 16 KiB and reject larger bodies before parsing JSON. */
+async function readHookBody(request: Request): Promise<Record<string, unknown> | typeof HOOK_BODY_TOO_LARGE> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && /^[0-9]+$/.test(declared.trim()) && Number(declared) > HOOK_BODY_MAX_BYTES) {
+    if (request.body && !request.body.locked) void request.body.cancel().catch(() => {});
+    return HOOK_BODY_TOO_LARGE;
+  }
   try {
-    return (await request.json()) as Record<string, unknown>;
+    if (!request.body) return {};
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > HOOK_BODY_MAX_BYTES) {
+          void reader.cancel().catch(() => {});
+          return HOOK_BODY_TOO_LARGE;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Cancellation may still be pending.
+      }
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
   } catch {
     return {};
   }
 }
 
+function hookBodyTooLarge(): Response {
+  return json(413, {
+    protocol: PROTOCOL,
+    status: 413,
+    error: "payload-too-large",
+    maxBytes: HOOK_BODY_MAX_BYTES,
+    meaning: "Hook request body exceeds 16 KiB. No monitor was created and no quota was consumed.",
+  });
+}
+
 export async function handleHookPost(request: Request): Promise<Response> {
   const test = await testAuth(request);
   if (test.kind === "deny") return testDenyResponse(test);
-  if (test.kind === "ok") return labelSelfTest(await selfTestScope.run(test.grantKey, () => handleHookPostInner(selfTestRequest(request))));
-  return handleHookPostInner(request);
+  const body = await readHookBody(request);
+  if (body === HOOK_BODY_TOO_LARGE) {
+    return test.kind === "ok" ? labelSelfTest(hookBodyTooLarge()) : hookBodyTooLarge();
+  }
+  if (test.kind === "ok") return labelSelfTest(await selfTestScope.run(test.grantKey, () => handleHookPostInner(selfTestRequest(request), body)));
+  return handleHookPostInner(request, body);
 }
 
-async function handleHookPostInner(request: Request): Promise<Response> {
+async function handleHookPostInner(request: Request, body: Record<string, unknown>): Promise<Response> {
   if (!paidHooksLive()) return paidNotifyPausedResponse("hooks");
-  const body = await readHookBody(request);
   const watchIdRaw = (typeof body.watchId === "string" ? body.watchId : null) ?? request.headers.get(H.watch);
   const grantRaw = request.headers.get(H.grant);
   if (wellFormedGrant(grantRaw)) {
@@ -674,6 +730,90 @@ function denyHook(_check: OkCheck, reason = "exhausted"): Response {
   const mapped =
     reason === "watch-mismatch" ? "grant-bound-to-other-watch" : reason === "expired" ? "grant-expired" : "grant-exhausted";
   return hookForbidden(mapped);
+}
+
+/** Hidden everywhere except Vercel previews, including production with test tokens enabled. */
+export function firedSelfTestAvailable(env: Record<string, string | undefined> = process.env): boolean {
+  return env.VERCEL_ENV === "preview" && !isProductionEnv(env);
+}
+
+function selfTestJson(status: number, body: Record<string, unknown>, extra: Record<string, string> = {}): Response {
+  return json(
+    status,
+    { ...body, test: true, settlement: "self-test" },
+    { "cache-control": "private, no-store", "X-Harbinger-Test": "self-test", "X-Harbinger-Settlement": "self-test", ...extra },
+  );
+}
+
+/** Drive the normal stream fire path with synthetic quotes and isolated monitors. */
+export async function handleFiredSelfTest(request: Request): Promise<Response> {
+  if (!firedSelfTestAvailable()) {
+    return new Response(null, { status: 404, headers: { "cache-control": "no-store" } });
+  }
+  if (request.method !== "POST") return selfTestJson(405, { error: "method-not-allowed" }, { Allow: "POST" });
+  const auth = await testAuth(request);
+  if (auth.kind === "deny") return testDenyResponse(auth);
+  if (auth.kind !== "ok") return selfTestJson(401, { error: "test-token-required" });
+  if (!firedLogEnabled()) return selfTestJson(503, { error: "fired-log-disabled" });
+
+  const end = nowMs();
+  const start = end - 60_000;
+  const watchId = "w_btc_10_1h";
+  const monitors = new MemoryMonitorStore(new MemoryGrantStore());
+  const scope = previewSelfTestLog({ monitors, now: start, price: 100, writes: [], written: [] });
+  try {
+    return await previewSelfTest.run(scope, () =>
+      selfTestScope.run(auth.grantKey, async () => {
+        const url = new URL("/v1/stream", request.url);
+        const headers = { accept: "application/json", [H.watch]: watchId, [H.grant]: DEMO_GRANT };
+        const opened = await handleStreamInner(new Request(url, { headers }));
+        const openedBody = (await opened.json()) as Record<string, unknown>;
+        if (opened.status !== 202 || typeof openedBody.monitorId !== "string") {
+          return selfTestJson(503, { error: "self-test-open-failed", stageStatus: opened.status });
+        }
+
+        scope.now = end;
+        scope.price = 115;
+        const fired = await handleStreamInner(
+          new Request(url, { headers: { ...headers, [H.monitor]: openedBody.monitorId } }),
+        );
+        const firedBody = (await fired.json()) as Record<string, unknown>;
+        await Promise.all(scope.writes);
+        const monitor = await monitors.get(openedBody.monitorId);
+        if (fired.status !== 200 || firedBody.status !== "fired" || monitor?.status !== "fired") {
+          return selfTestJson(503, { error: "self-test-did-not-fire", stageStatus: fired.status });
+        }
+        const written = scope.written[0];
+        if (!written || scope.written.length !== 1) return selfTestJson(503, { error: "self-test-write-failed" });
+
+        const page = await readFiredLog(
+          scope.log,
+          new URLSearchParams({ watchId, kind: "notify", limit: "1" }),
+          written.seq,
+        );
+        const readBack = page.records[0] ?? null;
+        const matched = readBack !== null && isDeepStrictEqual(written, readBack);
+        return selfTestJson(matched ? 200 : 503, {
+          ok: matched,
+          seq: written.seq,
+          written,
+          readBack: { records: page.records, nextCursor: page.nextCursor, storage: scope.log.kind },
+          matched,
+          monitor: { status: monitor.status, storage: monitors.kind, test: true, settlement: "self-test" },
+          quotes: {
+            synthetic: true,
+            baseline: { price: 100, asOf: new Date(start).toISOString() },
+            trigger: { price: 115, asOf: new Date(end).toISOString() },
+            test: true,
+            settlement: "self-test",
+          },
+          outboundHook: false,
+        });
+      }),
+    );
+  } catch {
+    return selfTestJson(503, { error: "self-test-failed" });
+  }
 }
 
 export async function handleHookGet(request: Request): Promise<Response> {
