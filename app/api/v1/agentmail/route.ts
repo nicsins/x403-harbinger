@@ -1,5 +1,7 @@
 import { H, MEDIA, PROTOCOL, corsHeaders, paidAgentmailLive, paidNotifyPausedResponse, findWatch, grantDeniedResponse, mintReceipt, watchById } from "@/lib/protocol";
 import { checkGrant } from "@/lib/grant";
+import { labelSelfTest, testAuth, testDenyResponse } from "@/lib/test-auth";
+import { DEMO_GRANT } from "@/lib/grant";
 
 export async function OPTIONS() {
   return new Response(null, { status: 204, headers: corsHeaders() });
@@ -20,6 +22,19 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const test = await testAuth(request);
+  if (test.kind === "deny") return testDenyResponse(test);
+  if (test.kind === "ok") {
+    const headers = new Headers(request.headers);
+    headers.set("X-Harbinger-Grant", DEMO_GRANT);
+    headers.delete("authorization");
+    const body = await request.text();
+    return labelSelfTest(await agentmailInner(new Request(request.url, { method: "POST", headers, body })));
+  }
+  return agentmailInner(request);
+}
+
+async function agentmailInner(request: Request) {
   const grant = request.headers.get(H.grant);
   let body: Record<string, unknown> = {};
   try { body = (await request.json()) as Record<string, unknown>; } catch { body = {}; }

@@ -528,6 +528,8 @@ export type GrantDenyReason =
 
 export type GrantCheck =
   | { ok: true; kind: "demo" }
+  /** Crew test bearer. Behaves like demo (no payment, no grant binding) but is keyed per mock user. */
+  | { ok: true; kind: "self-test"; grantKey: string }
   | { ok: true; kind: "tx"; txHash: string; binding: GrantBinding }
   | { ok: false; status: 400 | 403 | 503; reason: GrantDenyReason; txHash?: string; binding?: GrantBinding };
 

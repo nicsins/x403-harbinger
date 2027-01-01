@@ -8,6 +8,7 @@
  * and no refund transaction). SSE emits one event and closes; it does not hold
  * the function open for the watch window.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { watchBookById, type WatchDef } from "@/lib/agency";
 import { nowMs } from "@/lib/clock";
@@ -42,6 +43,7 @@ import {
   type Watch,
 } from "@/lib/protocol";
 import { decideTrigger, type LegObservation, type TriggerDecision } from "@/lib/trigger";
+import { isSelfTestKey, labelSelfTest, testAuth, testDenyResponse } from "@/lib/test-auth";
 import { makeFiredInput, recordFired } from "@/lib/fired-log";
 
 const POLL_AFTER_SEC = 30;
@@ -49,6 +51,24 @@ const SOURCE_NOTE =
   "Trigger uses the Yahoo 1-minute chart quote (regularMarketPrice / regularMarketTime, else the last 1-minute close). Hour bars are the patrol tape only and are not a fire source. A quote older than maxAgeMs, or timestamped at or before the monitor started, cannot fire.";
 
 type OkCheck = Extract<GrantCheck, { ok: true }>;
+
+const selfTestScope = new AsyncLocalStorage<string>();
+
+/** Monitor owner key: tx hash, "demo", or "selftest:<mock user>". */
+function grantKeyOf(check: OkCheck): string {
+  if (check.kind === "tx") return check.txHash;
+  if (check.kind === "self-test") return check.grantKey;
+  return selfTestScope.getStore() ?? "demo";
+}
+
+/** Present a self-test request to the normal grant path as the demo grant. */
+function selfTestRequest(request: Request): Request {
+  const headers = new Headers(request.headers);
+  headers.set(H.grant, DEMO_GRANT);
+  headers.delete("authorization");
+  if (request.method === "GET" || request.method === "HEAD") return new Request(request.url, { method: request.method, headers });
+  return new Request(request.url, { method: request.method, headers, body: request.body, duplex: "half" } as RequestInit);
+}
 
 function monitorCoverUntil(deadlineAt: number): number {
   return deadlineAt + GRANT_MONITOR_GRACE_MS;
@@ -434,7 +454,7 @@ async function openOrResume(
   renew: boolean,
   hook?: { callbackUrl: string; hookSecret: string },
 ): Promise<{ problem: Response } | { monitor: Monitor; created: boolean }> {
-  const grantKey = check.kind === "tx" ? check.txHash : "demo";
+  const grantKey = grantKeyOf(check);
   const existing = await store.findByGrant(grantKey, watch.id);
   if (existing && existing.status === "pending" && existing.kind !== kind) {
     return {
@@ -506,6 +526,13 @@ async function withStore<T>(fn: (store: MonitorStore) => Promise<T>): Promise<T 
 }
 
 export async function handleStream(request: Request): Promise<Response> {
+  const test = await testAuth(request);
+  if (test.kind === "deny") return testDenyResponse(test);
+  if (test.kind === "ok") return labelSelfTest(await selfTestScope.run(test.grantKey, () => handleStreamInner(selfTestRequest(request))));
+  return handleStreamInner(request);
+}
+
+async function handleStreamInner(request: Request): Promise<Response> {
   if (!paidStreamLive()) return paidNotifyPausedResponse("stream");
   const url = new URL(request.url);
   const watchIdRaw = request.headers.get(H.watch) ?? url.searchParams.get("watch");
@@ -528,7 +555,7 @@ export async function handleStream(request: Request): Promise<Response> {
     const check = gate.check;
     if (monitorHeader) {
       const m = await store.get(monitorHeader);
-      const grantKey = check.kind === "tx" ? check.txHash : "demo";
+      const grantKey = grantKeyOf(check);
       if (!m || m.grantKey !== grantKey || m.watchId !== gate.watch.id) {
         return json(404, { protocol: PROTOCOL, status: 404, error: "monitor-not-found" });
       }
@@ -537,7 +564,7 @@ export async function handleStream(request: Request): Promise<Response> {
       return render(request, gate.watch, check, step.monitor);
     }
     if (quotaSpent(check) && !renew) {
-      const grantKey = check.kind === "tx" ? check.txHash : "demo";
+      const grantKey = grantKeyOf(check);
       const existing = await store.findByGrant(grantKey, gate.watch.id);
       const firedAt = existing?.firedAt ?? null;
       if (
@@ -573,6 +600,13 @@ async function readHookBody(request: Request): Promise<Record<string, unknown>> 
 }
 
 export async function handleHookPost(request: Request): Promise<Response> {
+  const test = await testAuth(request);
+  if (test.kind === "deny") return testDenyResponse(test);
+  if (test.kind === "ok") return labelSelfTest(await selfTestScope.run(test.grantKey, () => handleHookPostInner(selfTestRequest(request))));
+  return handleHookPostInner(request);
+}
+
+async function handleHookPostInner(request: Request): Promise<Response> {
   if (!paidHooksLive()) return paidNotifyPausedResponse("hooks");
   const body = await readHookBody(request);
   const watchIdRaw = (typeof body.watchId === "string" ? body.watchId : null) ?? request.headers.get(H.watch);
@@ -643,6 +677,13 @@ function denyHook(_check: OkCheck, reason = "exhausted"): Response {
 }
 
 export async function handleHookGet(request: Request): Promise<Response> {
+  const test = await testAuth(request);
+  if (test.kind === "deny") return testDenyResponse(test);
+  if (test.kind === "ok") return labelSelfTest(await selfTestScope.run(test.grantKey, () => handleHookGetInner(selfTestRequest(request))));
+  return handleHookGetInner(request);
+}
+
+async function handleHookGetInner(request: Request): Promise<Response> {
   if (!paidHooksLive()) return paidNotifyPausedResponse("hooks");
   const url = new URL(request.url);
   const watchIdRaw = request.headers.get(H.watch) ?? url.searchParams.get("watch");
@@ -660,7 +701,7 @@ export async function handleHookGet(request: Request): Promise<Response> {
   const book = watchBookById(gate.watch.id);
   if (!book) return notPriceWatch();
   const out = await withStore(async (store) => {
-    const grantKey = gate.check.kind === "tx" ? gate.check.txHash : "demo";
+    const grantKey = grantKeyOf(gate.check);
     const named = request.headers.get(H.monitor) ?? url.searchParams.get("monitor");
     const m = named ? await store.get(named) : await store.findByGrant(grantKey, gate.watch.id);
     if (!m || m.grantKey !== grantKey || m.watchId !== gate.watch.id) {
@@ -695,6 +736,11 @@ async function deliverOne(store: MonitorStore, id: string, now: number): Promise
   const claim = await store.claimDelivery(id, now);
   if (!claim.ok || !claim.claimed || !claim.monitor) return "skipped";
   const m = claim.monitor;
+  if (isSelfTestKey(m.grantKey)) {
+    // Self-test hooks never send outbound notifications.
+    await store.ackDelivery(id, now, false, "self-test-no-outbound", true);
+    return "skipped";
+  }
   if (!m.callbackUrl || !m.hookSecret || !m.result) {
     await store.ackDelivery(id, now, false, "incomplete", true);
     return "failed";
@@ -750,7 +796,12 @@ export async function handlePump(request: Request): Promise<Response> {
           errors += 1;
           continue;
         }
-        const check: OkCheck | null = m.grantKey === "demo" ? { ok: true, kind: "demo" } : await liveTxCheck(m);
+        const check: OkCheck | null =
+          m.grantKey === "demo"
+            ? { ok: true, kind: "demo" }
+            : isSelfTestKey(m.grantKey)
+              ? { ok: true, kind: "self-test", grantKey: m.grantKey }
+              : await liveTxCheck(m);
         if (!check) {
           errors += 1;
           continue;

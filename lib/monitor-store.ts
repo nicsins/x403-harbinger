@@ -27,6 +27,11 @@ const MON_PREFIX = "harbinger:mon:";
 const PENDING_KEY = "harbinger:mon:pending";
 const OUTBOX_KEY = "harbinger:mon:outbox";
 
+/** Demo and self-test monitors never bind or consume a paid grant. */
+export function isUnpaidKey(grantKey: string): boolean {
+  return grantKey === "demo" || grantKey.startsWith("selftest:");
+}
+
 export function hookBackoffMs(attempts: number): number {
   return Math.min(30_000 * 2 ** Math.max(0, attempts - 1), 900_000);
 }
@@ -199,7 +204,7 @@ export class MemoryMonitorStore implements MonitorStore {
       const m = this.monitors.get(id);
       if (!m) return { ok: false, reason: "missing" };
       if (m.status === "fired" || m.status === "no-move") return { ok: true, idempotent: true, monitor: clone(m) };
-      if (m.grantKey !== "demo") {
+      if (!isUnpaidKey(m.grantKey)) {
         // Open monitor owns the grant through its deadline (+5m grace), even if the bare TTL lapsed.
         await this.grants.coverUntil(m.grantKey, m.watchId, m.deadlineAt + 5 * 60 * 1000);
         const redeemed = await this.grants.redeem(m.grantKey, m.watchId, now, true);
@@ -606,7 +611,7 @@ export class UpstashMonitorStore implements MonitorStore {
   async fire(id: string, now: number, firedAt: number, result: Record<string, unknown>, sample: MonitorSample | null): Promise<MonitorOp> {
     const current = await this.get(id);
     if (!current) return { ok: false, reason: "missing" };
-    const demo = current.grantKey === "demo";
+    const demo = isUnpaidKey(current.grantKey);
     const raw = await this.cmd([
       "EVAL",
       MONITOR_FIRE_LUA,
