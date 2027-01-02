@@ -33,6 +33,11 @@ const nextConfig: NextConfig = {
       { source: "/v1/context", destination: "/api/v1/context" },
       { source: "/v1/catalog/cards", destination: "/api/v1/catalog/cards" },
       { source: "/v1/rails/agentmail", destination: "/api/v1/agentmail" },
+      { source: "/v1/notify-human", destination: "/api/v1/notify-human" },
+      { source: "/v1/notify-human/recipients", destination: "/api/v1/notify-human/recipients" },
+      { source: "/v1/notify-human/confirm", destination: "/api/v1/notify-human/confirm" },
+      { source: "/v1/notify-human/unsubscribe", destination: "/api/v1/notify-human/unsubscribe" },
+      { source: "/v1/notify-human/stub-outbox", destination: "/api/v1/notify-human/stub-outbox" },
     ];
   },
 };
