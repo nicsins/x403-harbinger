@@ -18,6 +18,8 @@ const files = readdirSync("tests")
   .map((f) => `tests/${f}`);
 
 const env = { ...process.env };
+// Unit tests must never send real email.
+delete env.RESEND_API_KEY;
 if (!isCi && env.HARBINGER_SKIP_LIVE !== "0") {
   env.HARBINGER_SKIP_LIVE = "1";
 }

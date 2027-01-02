@@ -33,6 +33,7 @@ function fakeFacilitator(ok = true): Facilitator {
 }
 
 beforeEach(() => {
+  delete process.env.RESEND_API_KEY;
   Object.assign(process.env, previewEnv);
   delete process.env.NOTIFY_HUMAN_PROD_ENABLED;
   setNotifyStoreForTests(new MemoryNotifyStore());

@@ -15,6 +15,7 @@ import {
 
 const ORIGIN = "https://preview.example";
 beforeEach(() => {
+  delete process.env.RESEND_API_KEY;
   process.env.VERCEL_ENV = "preview";
   process.env.NOTIFY_HUMAN_SIGNING_SECRET = "s".repeat(40);
   setNotifyStoreForTests(new MemoryNotifyStore());

@@ -72,7 +72,7 @@ export type StubMessage = {
   to: string;
   subject: string;
   text: string;
-  channel: "stub" | "cloudflare-email";
+  channel: "stub" | "cloudflare-email" | "resend";
   status: "stubbed" | "delivered" | "queued" | "failed";
 };
 
@@ -476,9 +476,15 @@ export async function reserveGlobalSlot(s: NotifyStore, now: number): Promise<((
     await decr(s, k.day);
     return null;
   }
+  let released = false;
   return async () => {
-    await decr(s, k.day);
-    await decr(s, k.month);
+    if (released) return;
+    released = true;
+    try {
+      await decr(s, k.day);
+    } finally {
+      await decr(s, k.month);
+    }
   };
 }
 
@@ -499,19 +505,59 @@ function capReached(scope: "day" | "month" = "day"): Response {
 
 // ---------------------------------------------------------------- delivery
 
-export type DeliveryMode = "stub" | "cloudflare";
+export type DeliveryMode = "stub" | "cloudflare" | "resend";
+export const RESEND_FROM = "Harbinger <alerts@x402-micro-pay.com>";
+export const RESEND_REPLY_TO = "zilla@x402-micro-pay.com";
+export const PREVIEW_REAL_EMAIL_RECIPIENT = "zilla@x402-micro-pay.com";
 
-/** Preview always stubs. Real Cloudflare sending only in production with NOTIFY_HUMAN_DELIVERY=cloudflare. */
+/** Resend when its key is configured; otherwise keep the previous stub delivery. */
 export function deliveryMode(env: Env = process.env): DeliveryMode {
+  if (env.RESEND_API_KEY?.trim()) return "resend";
   if (isProductionEnv(env) && env.NOTIFY_HUMAN_DELIVERY === "cloudflare") return "cloudflare";
   return "stub";
 }
 
-async function deliver(s: NotifyStore, msg: Omit<StubMessage, "at" | "channel" | "status">, env: Env): Promise<StubMessage> {
+async function deliver(
+  s: NotifyStore,
+  msg: Omit<StubMessage, "at" | "channel" | "status">,
+  env: Env,
+  unsubscribe?: string,
+): Promise<StubMessage> {
   const at = new Date().toISOString();
   let out: StubMessage;
-  if (deliveryMode(env) === "stub") {
+  let mode = deliveryMode(env);
+  // Preview may send real mail only to the designated test address.
+  if (mode === "resend" && !isProductionEnv(env) && msg.to.toLowerCase() !== PREVIEW_REAL_EMAIL_RECIPIENT) mode = "stub";
+  if (mode === "stub") {
     out = { at, ...msg, channel: "stub", status: "stubbed" };
+  } else if (mode === "resend") {
+    // Real confirmation and unsubscribe links are sent only to the recipient.
+    out = { at, ...msg, text: "[sent through email provider]", channel: "resend", status: "failed" };
+    try {
+      const r = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + env.RESEND_API_KEY!.trim(),
+          "content-type": "application/json",
+          "Idempotency-Key": "harbinger-notify-" + randomBytes(16).toString("hex"),
+        },
+        body: JSON.stringify({
+          from: RESEND_FROM,
+          to: [msg.to],
+          reply_to: RESEND_REPLY_TO,
+          subject: Array.from(msg.subject, (c) => (c === String.fromCharCode(10) || c === String.fromCharCode(13) ? " " : c)).join(""),
+          text: msg.text,
+          ...(unsubscribe
+            ? { headers: { "List-Unsubscribe": "<" + unsubscribe + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }
+            : {}),
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const j = (await r.json().catch(() => ({}))) as { id?: unknown };
+      if (r.ok && typeof j?.id === "string" && j.id.length > 0) out.status = "queued";
+    } catch {
+      out.status = "failed";
+    }
   } else {
     out = { at, ...msg, channel: "cloudflare-email", status: "failed" };
     const token = env.CLOUDFLARE_API_TOKEN;
@@ -531,7 +577,12 @@ async function deliver(s: NotifyStore, msg: Omit<StubMessage, "at" | "channel" |
       }
     }
   }
-  await s.push(PREFIX + "outbox", out, 200);
+  try {
+    await s.push(PREFIX + "outbox", out, 200);
+  } catch (e) {
+    // A logging failure must not turn an accepted email into a failed delivery.
+    if (out.channel === "stub") throw e;
+  }
   return out;
 }
 
@@ -571,25 +622,46 @@ async function handleSubscribeUnguarded(request: Request, env: Env = process.env
     if (!releaseConfirm) return capReached();
   }
   if (eligible) {
-    rcpt.status = "pending";
-    rcpt.confirmSent = [...day, now];
-    await s.set(key, rcpt);
-    const token = signToken("confirm", rid, now + LIMITS.confirmTtlMs, secret);
-    const link = `${originOf(request)}/v1/notify-human/confirm?token=${token}`;
-    await deliver(
-      s,
-      {
-        kind: "confirm",
-        to: email,
-        subject: "Confirm: let your agent send you Harbinger alerts",
-        text:
-          "An AI agent asked Harbinger to send alerts to this address.\n\n" +
-          "If this was you (or your agent, with your OK), confirm here within 24 hours:\n" +
-          link +
-          "\n\nIf you did not expect this, ignore this email. Nothing will be sent to you unless you confirm.",
-      },
-      env,
-    );
+    const previous = structuredClone(rcpt);
+    let confirmation: StubMessage;
+    try {
+      rcpt.status = "pending";
+      rcpt.confirmSent = [...day, now];
+      await s.set(key, rcpt);
+      const token = signToken("confirm", rid, now + LIMITS.confirmTtlMs, secret);
+      const link = originOf(request) + "/v1/notify-human/confirm?token=" + token;
+      const unsub = originOf(request) + "/v1/notify-human/unsubscribe?token=" + signToken("unsubscribe", rid, Number.MAX_SAFE_INTEGER, secret);
+      confirmation = await deliver(
+        s,
+        {
+          kind: "confirm",
+          to: email,
+          subject: "Confirm: let your agent send you Harbinger alerts",
+          text:
+            "An AI agent asked Harbinger to send alerts to this address.\n\n" +
+            "If this was you (or your agent, with your OK), confirm here within 24 hours:\n" +
+            link +
+            "\n\nIf you did not expect this, ignore this email. Nothing will be sent to you unless you confirm." +
+            "\n\nUnsubscribe: " + unsub + "\n",
+        },
+        env,
+        unsub,
+      );
+    } catch {
+      await releaseConfirm?.();
+      throw new Error("notify-human-unavailable");
+    }
+    if (confirmation.status === "failed") {
+      await releaseConfirm?.();
+      await s.set(key, previous.status === "unsubscribed" ? previous : { ...previous, status: "pending" });
+      return json(502, {
+        ok: false,
+        error: "delivery-failed",
+        charged: false,
+        delivered: false,
+        meaning: "The confirmation email could not be sent. Nothing was charged. Try again later.",
+      });
+    }
   }
   return json(202, GENERIC_SUBSCRIBE);
 }
@@ -836,38 +908,49 @@ async function handleNotifyInner(request: Request, env: Env = process.env, now =
   const resourceUrl = `${originOf(request)}/v1/notify-human`;
   const release = await reserveGlobalSlot(s, now);
   if (!release) return capReached();
-  const payHeader = request.headers.get("payment-signature") ?? request.headers.get("x-payment");
-  if (!payHeader) {
+  let payload: PaymentPayload | null = null;
+  try {
+    const payHeader = request.headers.get("payment-signature") ?? request.headers.get("x-payment");
+    if (!payHeader) {
+      await release();
+      return paymentRequired(resourceUrl);
+    }
+    payload = decodePayment(payHeader);
+    if (!payload) {
+      await release();
+      return paymentRequired(resourceUrl, "Invalid payment header");
+    }
+    const accepted = (payload.accepted ?? {}) as Record<string, unknown>;
+    const want = paymentRequirements(resourceUrl).accepts[0]!;
+    const net = String(accepted.network ?? payload.network ?? "");
+    if (
+      (accepted.payTo && String(accepted.payTo).toLowerCase() !== want.payTo.toLowerCase()) ||
+      (accepted.amount && String(accepted.amount) !== want.amount) ||
+      (accepted.asset && String(accepted.asset).toLowerCase() !== want.asset.toLowerCase()) ||
+      (net && net !== NETWORK && net !== "base")
+    ) {
+      await release();
+      return paymentRequired(resourceUrl, "Payment does not match the requirements");
+    }
+
+    const fp = paymentFingerprint(payload);
+    const paidKey = PREFIX + "pay:" + fp;
+    if (!(await s.setnx(paidKey, { at: now, state: "pending" }, Math.ceil(LIMITS.paymentMaxAgeMs / 1000)))) {
+      await release();
+      return paymentRequired(resourceUrl, "Payment already used");
+    }
+  } catch (e) {
     await release();
-    return paymentRequired(resourceUrl);
+    throw e;
   }
-  const payload = decodePayment(payHeader);
   if (!payload) {
     await release();
     return paymentRequired(resourceUrl, "Invalid payment header");
   }
-  const accepted = (payload.accepted ?? {}) as Record<string, unknown>;
   const want = paymentRequirements(resourceUrl).accepts[0]!;
-  const net = String(accepted.network ?? payload.network ?? "");
-  if (
-    (accepted.payTo && String(accepted.payTo).toLowerCase() !== want.payTo.toLowerCase()) ||
-    (accepted.amount && String(accepted.amount) !== want.amount) ||
-    (accepted.asset && String(accepted.asset).toLowerCase() !== want.asset.toLowerCase()) ||
-    (net && net !== NETWORK && net !== "base")
-  ) {
-    await release();
-    return paymentRequired(resourceUrl, "Payment does not match the requirements");
-  }
-
-  const fp = paymentFingerprint(payload);
-  const paidKey = PREFIX + "pay:" + fp;
-  if (!(await s.setnx(paidKey, { at: now, state: "pending" }, Math.ceil(LIMITS.paymentMaxAgeMs / 1000)))) {
-    await release();
-    return paymentRequired(resourceUrl, "Payment already used");
-  }
+  const paidKey = PREFIX + "pay:" + paymentFingerprint(payload);
   const fac = facilitatorOverride ?? httpFacilitator(env);
   const requirements = { ...want } as Record<string, unknown>;
-  let settled: { success: boolean; transaction?: string; payer?: string; network?: string; errorReason?: string };
   try {
     const v = await fac.verify(payload, requirements);
     if (!v || v.isValid !== true) {
@@ -875,28 +958,53 @@ async function handleNotifyInner(request: Request, env: Env = process.env, now =
       await release();
       return paymentRequired(resourceUrl, "Payment verification failed" + (v?.invalidReason ? ": " + String(v.invalidReason).slice(0, 80) : ""));
     }
-    settled = await fac.settle(payload, requirements);
   } catch {
     await release();
     return json(503, { error: "facilitator-unavailable", charged: false, delivered: false });
   }
-  if (!settled || settled.success !== true) {
-    await release();
-    return paymentRequired(resourceUrl, "Payment settlement failed" + (settled?.errorReason ? ": " + String(settled.errorReason).slice(0, 80) : ""));
-  }
-  await s.set(paidKey, { at: now, state: "settled", tx: settled.transaction ?? null }, Math.ceil(LIMITS.paymentMaxAgeMs / 1000));
 
-  // Deliver.
-  const unsub = signToken("unsubscribe", rid, Number.MAX_SAFE_INTEGER, secret);
-  const unsubLink = `${originOf(request)}/v1/notify-human/unsubscribe?token=${unsub}`;
-  const label = plan.kind === "resolved" ? "RESOLVED" : plan.kind === "escalation" ? "ESCALATED" : severity.toUpperCase();
-  const text =
-    `[${label}] ${title}\n\n` +
-    (message ?? (plan.kind === "resolved" ? `${key} is back to normal.` : "")) +
-    (agent ? `\n\nFrom your agent: ${agent}` : "") +
-    `\n\nSent by Harbinger on behalf of your agent. Key: ${key}\nUnsubscribe: ${unsubLink}\n`;
-  const sent = await deliver(s, { kind: plan.kind, to: rcpt.email, subject: `Harbinger: [${label}] ${title}`, text }, env);
-  if (sent.status === "failed") await release();
+  // Deliver first. Settle payment only after the provider accepts the email.
+  let sent: StubMessage;
+  try {
+    const current = await s.get<Recipient>(PREFIX + "rcpt:" + rid);
+    if (!current || current.status !== "verified") {
+      await release();
+      return json(403, {
+        error: current?.status === "unsubscribed" ? "recipient-unsubscribed" : "recipient-not-verified",
+        charged: false,
+        delivered: false,
+        meaning: "This recipient is not opted in. Nothing was charged or delivered.",
+      });
+    }
+    const unsub = signToken("unsubscribe", rid, Number.MAX_SAFE_INTEGER, secret);
+    const unsubLink = originOf(request) + "/v1/notify-human/unsubscribe?token=" + unsub;
+    const label = plan.kind === "resolved" ? "RESOLVED" : plan.kind === "escalation" ? "ESCALATED" : severity.toUpperCase();
+    const text = [
+      "[" + label + "] " + title,
+      message ?? (plan.kind === "resolved" ? String(key) + " is back to normal." : ""),
+      ...(agent ? ["From your agent: " + agent] : []),
+      "Sent by Harbinger on behalf of your agent. Key: " + key + "\nUnsubscribe: " + unsubLink,
+    ].join("\n\n") + "\n";
+    sent = await deliver(s, { kind: plan.kind, to: current.email, subject: "Harbinger: [" + label + "] " + title, text }, env, unsubLink);
+  } catch {
+    await release();
+    return json(503, { error: "delivery-failed", charged: false, delivered: false, meaning: "The notification could not be delivered. Nothing was charged." });
+  }
+  if (sent.status === "failed") {
+    await release();
+    try {
+      await s.set(paidKey, { at: now, state: "delivery-failed" }, Math.ceil(LIMITS.paymentMaxAgeMs / 1000));
+    } catch {
+      // The payment still was not settled.
+    }
+    return json(502, {
+      ok: false,
+      error: "delivery-failed",
+      charged: false,
+      delivered: false,
+      meaning: "The notification could not be delivered. Nothing was charged. Try again later.",
+    });
+  }
 
   // Update incident + recipient counters.
   const next: Incident = inc ?? { active: false, severity, delivered: false, lastSent: 0, openedAt: now };
@@ -907,14 +1015,47 @@ async function handleNotifyInner(request: Request, env: Env = process.env, now =
   } else {
     next.active = true;
     next.severity = severity;
-    next.delivered = sent.status !== "failed";
+    next.delivered = true;
     next.lastSent = now;
     if (!inc || !inc.active) next.openedAt = now;
   }
-  await s.set(incidentKey, next, Math.ceil(LIMITS.occurrenceTtlMs / 1000));
-  if (occKey) await s.set(occKey, now, Math.ceil(LIMITS.occurrenceTtlMs / 1000));
-  rcpt.delivered = [...deliveredTimes, now];
-  await s.set(PREFIX + "rcpt:" + rid, rcpt);
+  try {
+    await s.set(incidentKey, next, Math.ceil(LIMITS.occurrenceTtlMs / 1000));
+    if (occKey) await s.set(occKey, now, Math.ceil(LIMITS.occurrenceTtlMs / 1000));
+    const latest = (await s.get<Recipient>(PREFIX + "rcpt:" + rid)) ?? rcpt;
+    latest.delivered = [...deliveredTimes, now];
+    await s.set(PREFIX + "rcpt:" + rid, latest);
+  } catch {
+    // The provider accepted the email. Continue to settle the delivered notice.
+  }
+
+  let settled: { success: boolean; transaction?: string; payer?: string; network?: string; errorReason?: string };
+  try {
+    settled = await fac.settle(payload, requirements);
+  } catch {
+    return json(503, {
+      ok: false,
+      error: "settlement-unconfirmed",
+      charged: null,
+      delivered: true,
+      kind: plan.kind,
+      meaning: "The notification was delivered, but payment settlement could not be confirmed. Do not resend the same notification.",
+    });
+  }
+  if (!settled || settled.success !== true) {
+    return json(402, {
+      error: "settlement-failed",
+      charged: false,
+      delivered: true,
+      kind: plan.kind,
+      meaning: "The notification was delivered, but payment settlement failed.",
+    });
+  }
+  try {
+    await s.set(paidKey, { at: now, state: "settled", tx: settled.transaction ?? null }, Math.ceil(LIMITS.paymentMaxAgeMs / 1000));
+  } catch {
+    // The pending payment record still prevents reuse.
+  }
 
   const receipt = {
     success: true,
@@ -923,15 +1064,15 @@ async function handleNotifyInner(request: Request, env: Env = process.env, now =
     payer: settled.payer ?? null,
   };
   return json(
-    sent.status === "failed" ? 502 : 200,
+    200,
     {
-      ok: sent.status !== "failed",
-      delivered: sent.status !== "failed",
+      ok: true,
+      delivered: true,
       kind: plan.kind,
       delivery: sent.channel === "stub" ? "stubbed-preview" : sent.status,
       charged: true,
-      price: `${NOTIFY_HUMAN_PRICE_USDC} USDC`,
-      receipt: { service: "notify-human", total_charged: `$${NOTIFY_HUMAN_PRICE_USDC} USDC`, transaction: receipt.transaction },
+      price: NOTIFY_HUMAN_PRICE_USDC + " USDC",
+      receipt: { service: "notify-human", total_charged: "$" + NOTIFY_HUMAN_PRICE_USDC + " USDC", transaction: receipt.transaction },
     },
     { "PAYMENT-RESPONSE": Buffer.from(JSON.stringify(receipt)).toString("base64") },
   );
